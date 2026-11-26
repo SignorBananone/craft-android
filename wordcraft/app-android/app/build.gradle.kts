@@ -25,12 +25,12 @@ android {
     }
     signingConfigs {
         create("release") {
-            val store = findProperty("WORDCRAFT_KEYSTORE") as String?
+            val store = findProperty("CRAFT_KEYSTORE") as String?
             if (store != null) {
                 storeFile = file(store)
-                storePassword = findProperty("WORDCRAFT_KEYSTORE_PASSWORD") as String?
-                keyAlias = findProperty("WORDCRAFT_KEY_ALIAS") as String?
-                keyPassword = findProperty("WORDCRAFT_KEY_PASSWORD") as String?
+                storePassword = findProperty("CRAFT_KEYSTORE_PASSWORD") as String?
+                keyAlias = findProperty("CRAFT_KEY_ALIAS") as String?
+                keyPassword = findProperty("CRAFT_KEY_PASSWORD") as String?
             }
         }
     }
