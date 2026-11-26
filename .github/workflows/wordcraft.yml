@@ -97,7 +97,9 @@ jobs:
           for d in i18n/locales/*/; do
             loc=$(basename "$d")
             [ -f "$d/wordcraft.tsv" ] || continue
-            mkdir -p "$out/$loc" && cp "$d/common.tsv" "$d/wordcraft.tsv" "$out/$loc/"
+            # Some locales (sk) have no shared catalog yet: copy what there is.
+            mkdir -p "$out/$loc" && cp "$d/wordcraft.tsv" "$out/$loc/"
+            [ -f "$d/common.tsv" ] && cp "$d/common.tsv" "$out/$loc/"
           done
           test -f "$out/it/wordcraft.tsv"
           echo "$(ls "$out" | wc -l) languages"
