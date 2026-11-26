@@ -4416,7 +4416,7 @@ index 7786f404..85fe6baf 100644
      /// on pages laid out by `grid`; frozen panes don't apply (as in Excel).
      pub fn paged(sh: &Sheet, rect: Rect, scroll: egui::Vec2, grid: Arc<gridcraft_engine::paper::PageGrid>) -> Geo {
 diff --git a/crates/ui-egui/src/grid/interact.rs b/crates/ui-egui/src/grid/interact.rs
-index 2f6007c3..033ed82d 100644
+index 2f6007c3..3232bd3e 100644
 --- a/crates/ui-egui/src/grid/interact.rs
 +++ b/crates/ui-egui/src/grid/interact.rs
 @@ -5,7 +5,7 @@ use super::geo::Geo;
@@ -4428,26 +4428,26 @@ index 2f6007c3..033ed82d 100644
  use super::{
      CellRef, Color32, CursorIcon, Drag, EditState, MAX_COLS, MAX_ROWS, Painter, Pos2, RangeRef, Rect, Sheet, SheetApp, Stroke, Tokens, Workbook,
      json, pos2, vec2,
-@@ -61,8 +61,8 @@ pub(super) fn interact(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Respo
+@@ -60,10 +60,14 @@ pub(super) fn interact(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Respo
+     let mods = ctx.input(|i| i.modifiers);
      // Hit-testing works in logical coordinates (see `Geo::rtl`).
      let pos = pointer.interact_pos().or(pointer.hover_pos()).map(|p| geo.mirror_pos(p));
-     let in_cells = pos.is_some_and(|p| geo.in_cells(p));
+-    let in_cells = pos.is_some_and(|p| geo.in_cells(p));
 -    let in_col_header = pos.is_some_and(|p| p.y < geo.cells.top() && p.y >= geo.head_top() && p.x >= geo.cells.left());
 -    let in_row_header = pos.is_some_and(|p| p.x < geo.cells.left() && p.x >= geo.head_left() && p.y >= geo.cells.top());
-+    let in_col_header = pos.is_some_and(|p| geo.in_col_header(p));
-+    let in_row_header = pos.is_some_and(|p| geo.in_row_header(p));
-     let in_corner = pos.is_some_and(|p| p.x < geo.cells.left() && p.y < geo.cells.top() && p.x >= geo.head_left() && p.y >= geo.head_top());
+-    let in_corner = pos.is_some_and(|p| p.x < geo.cells.left() && p.y < geo.cells.top() && p.x >= geo.head_left() && p.y >= geo.head_top());
++    let touch = crate::phone::active(ui.ctx());
++    // A finger travels further than a mouse before its drag is recognised: on the phone the drag's
++    // first frame looks where the press began (a heading's line, say), not where the finger is now.
++    let at = if touch && resp.drag_started() { pointer.press_origin().map(|p| geo.mirror_pos(p)).or(pos) } else { pos };
++    let in_cells = at.is_some_and(|p| geo.in_cells(p));
++    let in_col_header = at.is_some_and(|p| geo.in_col_header(p));
++    let in_row_header = at.is_some_and(|p| geo.in_row_header(p));
++    let in_corner = at.is_some_and(|p| p.x < geo.cells.left() && p.y < geo.cells.top() && p.x >= geo.head_left() && p.y >= geo.head_top());
      // Insert › Controls places a control; a click works a form control (Ctrl or Cmd+click, or a
      // right-click, selects it instead).
-@@ -81,6 +81,7 @@ pub(super) fn interact(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Respo
-     let handle_panes = geo.range_panes(RangeRef::cell(sel.current().end));
-     let border_panes = geo.range_panes(sel.current());
-     let (freeze_cols, freeze_rows) = freeze_handles(geo);
-+    let touch = crate::phone::active(ui.ctx());
-     let input = InteractionInput {
-         ui,
-         response: resp,
-@@ -116,7 +117,7 @@ pub(super) fn interact(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Respo
+     if app.editor.is_none() && crate::control_ui::place(app, ui, resp, geo, sh) {
+@@ -116,7 +120,7 @@ pub(super) fn interact(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Respo
      if primary_clicked
          && !resp.drag_started()
          && let Some(p) = pos
@@ -4456,7 +4456,7 @@ index 2f6007c3..033ed82d 100644
          && let Some((id, act)) = crate::chartview::slicer_click(geo, sh, wb, wb.active_sheet(), p)
      {
          app.selected_object = Some(ObjRef::new(ObjKind::Slicer, id));
-@@ -139,7 +140,7 @@ pub(super) fn interact(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Respo
+@@ -139,7 +143,7 @@ pub(super) fn interact(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Respo
          // The selected object's handles reach a little outside it, so they win over hit-testing.
          // Only they resize: a press anywhere on another object selects and moves it, as the
          // hover cursor shows.
@@ -4465,14 +4465,14 @@ index 2f6007c3..033ed82d 100644
          let handle = under.and_then(|(.., h)| h);
          if let Some(p) = at
              && let Some((obj, _, _)) = under
-@@ -324,13 +325,18 @@ fn handle_column_header_press(app: &mut SheetApp, input: &InteractionInput<'_>,
+@@ -324,13 +328,18 @@ fn handle_column_header_press(app: &mut SheetApp, input: &InteractionInput<'_>,
      let resp = input.response;
      let in_col_header = input.in_column_header;
      if in_col_header {
 -        if let Some((c, x)) = col_edge(geo, sh, p.x) {
-+        // A finger's drag grabs the line from further away; a tap there still selects the column.
-+        let reach = if resp.drag_started() && crate::phone::active(&resp.ctx) { TOUCH_EDGE_REACH } else { 4.0 };
-+        if let Some((c, x)) = col_edge_within(geo, sh, p.x, reach) {
++        // A finger's drag grabs a selected column's line from further away; a tap still selects the column.
++        let edge = if resp.drag_started() && crate::phone::active(&resp.ctx) { touch_col_edge(geo, sh, sel, p.x) } else { col_edge(geo, sh, p.x) };
++        if let Some((c, x)) = edge {
              app.grid.drag = Drag::ResizeCol { col: c, start: p.x, orig: sh.col_width(c).max(0.0) * 0.0 + (x - geo.x(sh, c)) / geo.z };
              return;
          }
@@ -4486,17 +4486,21 @@ index 2f6007c3..033ed82d 100644
              app.grid.filter_menu = Some((c, h.header_row, geo.mirror_pos(p)));
              return;
          }
-@@ -361,7 +367,8 @@ fn handle_row_header_press(app: &mut SheetApp, input: &InteractionInput<'_>, p:
+@@ -361,7 +370,12 @@ fn handle_row_header_press(app: &mut SheetApp, input: &InteractionInput<'_>, p:
      let mods = input.modifiers;
      let in_row_header = input.in_row_header;
      if in_row_header {
 -        if let Some((r, y)) = row_edge(geo, sh, p.y) {
-+        let reach = if input.response.drag_started() && crate::phone::active(&input.response.ctx) { TOUCH_EDGE_REACH } else { 3.0 };
-+        if let Some((r, y)) = row_edge_within(geo, sh, p.y, reach) {
++        let edge = if input.response.drag_started() && crate::phone::active(&input.response.ctx) {
++            touch_row_edge(geo, sh, sel, p.y)
++        } else {
++            row_edge(geo, sh, p.y)
++        };
++        if let Some((r, y)) = edge {
              app.grid.drag = Drag::ResizeRow { row: r, start: p.y, orig: (y - geo.y(sh, r)) / geo.z };
              return;
          }
-@@ -427,8 +434,8 @@ fn handle_press(app: &mut SheetApp, input: &InteractionInput<'_>) {
+@@ -427,8 +441,8 @@ fn handle_press(app: &mut SheetApp, input: &InteractionInput<'_>) {
          return;
      }
      // Filter dropdown buttons.
@@ -4507,7 +4511,7 @@ index 2f6007c3..033ed82d 100644
          return;
      }
      // A dialog's formula box in point mode (New Formatting Rule) takes the reference; the
-@@ -583,8 +590,8 @@ fn handle_cell_double_click(app: &mut SheetApp, input: &InteractionInput<'_>, c:
+@@ -583,8 +597,8 @@ fn handle_cell_double_click(app: &mut SheetApp, input: &InteractionInput<'_>, c:
  /// What a press at `p` lands on, for slicer tiles and the generic object handling alike, so the
  /// z-order decides once: the selected object's handle (handles reach a little past the frame and
  /// win over hit-testing), else the topmost object under `p` and its rect.
@@ -4518,7 +4522,7 @@ index 2f6007c3..033ed82d 100644
          .map(|(o, r, h)| (o, r, Some(h)))
          .or_else(|| crate::chartview::hit(app, geo, sh, p).map(|(o, r)| (o, r, None)))
  }
-@@ -768,17 +775,8 @@ fn handle_release(app: &mut SheetApp, input: &InteractionInput<'_>) {
+@@ -768,17 +782,8 @@ fn handle_release(app: &mut SheetApp, input: &InteractionInput<'_>) {
                      app.grid.fill_menu = Some((sel.current(), t, geo.mirror_pos(p)));
                  }
              }
@@ -4538,7 +4542,7 @@ index 2f6007c3..033ed82d 100644
              Drag::Freeze { cols, to: Some(to) } => {
                  let (rows_now, cols_now) = (geo.fr, geo.fc);
                  let (rows, cols) = if cols { (rows_now, to) } else { (to, cols_now) };
-@@ -948,7 +946,7 @@ fn coalesce_last_undo(app: &mut SheetApp) {
+@@ -948,7 +953,7 @@ fn coalesce_last_undo(app: &mut SheetApp) {
      }
  }
  
@@ -4547,7 +4551,7 @@ index 2f6007c3..033ed82d 100644
      if d != egui::Vec2::ZERO
          && let Some(v) = app.view_mut()
      {
-@@ -956,7 +954,22 @@ fn scroll_by(app: &mut SheetApp, d: egui::Vec2) {
+@@ -956,7 +961,22 @@ fn scroll_by(app: &mut SheetApp, d: egui::Vec2) {
      }
  }
  
@@ -4571,42 +4575,59 @@ index 2f6007c3..033ed82d 100644
      let below = pc.row as i64 - src.end.row as i64;
      let above = src.start.row as i64 - pc.row as i64;
      let right = pc.col as i64 - src.end.col as i64;
-@@ -1039,11 +1052,20 @@ pub(super) fn paint_freeze_handles(p: &Painter, geo: &Geo, sh: &Sheet, drag: &Dr
+@@ -1039,11 +1059,31 @@ pub(super) fn paint_freeze_handles(p: &Painter, geo: &Geo, sh: &Sheet, drag: &Dr
      }
  }
  
-+/// How far from a heading's edge a press on the phone still grabs it, in points: a finger's width
-+/// across the line, where a mouse needs a few points.
-+pub(super) const TOUCH_EDGE_REACH: f32 = 12.0;
++/// How far from a selected column's or row's edge a finger on the phone still grabs it, in points: a
++/// finger's width across the line, where a mouse needs a few points.
++const TOUCH_EDGE_REACH: f32 = 12.0;
++/// How far from a column or row heading's edge the mouse grabs it, in points.
++const COL_EDGE_REACH: f32 = 4.0;
++const ROW_EDGE_REACH: f32 = 3.0;
 +
  pub(super) fn col_edge(geo: &Geo, sh: &Sheet, x: f32) -> Option<(u32, f32)> {
-+    col_edge_within(geo, sh, x, 4.0)
++    col_edge_within(geo, sh, x, |_| COL_EDGE_REACH)
 +}
 +
-+/// The column whose right edge is within `reach` points of `x`, and that edge.
-+pub(super) fn col_edge_within(geo: &Geo, sh: &Sheet, x: f32, reach: f32) -> Option<(u32, f32)> {
++/// A finger's column edge on the phone: a selected whole column's edge is grabbed [`TOUCH_EDGE_REACH`]
++/// away (select the column, then drag its edge); any other keeps the mouse's reach, so a drag along
++/// the headings still pans.
++pub(super) fn touch_col_edge(geo: &Geo, sh: &Sheet, sel: &gridcraft_engine::Selection, x: f32) -> Option<(u32, f32)> {
++    let selected = |c: u32| sel.ranges.iter().any(|r| r.is_full_cols() && r.start.col <= c && c <= r.end.col);
++    col_edge_within(geo, sh, x, |c| if selected(c) { TOUCH_EDGE_REACH } else { COL_EDGE_REACH })
++}
++
++/// The column whose right edge is within `reach(column)` points of `x`, and that edge.
++fn col_edge_within(geo: &Geo, sh: &Sheet, x: f32, reach: impl Fn(u32) -> f32) -> Option<(u32, f32)> {
      let c = geo.col_at(sh, x);
      for cc in [c, c.saturating_sub(1)] {
          let edge = geo.x(sh, cc) + sh.col_width(cc) * geo.z;
 -        if (x - edge).abs() <= 4.0 {
-+        if (x - edge).abs() <= reach {
++        if (x - edge).abs() <= reach(cc) {
              return Some((cc, edge));
          }
      }
-@@ -1051,10 +1073,15 @@ pub(super) fn col_edge(geo: &Geo, sh: &Sheet, x: f32) -> Option<(u32, f32)> {
+@@ -1051,10 +1091,21 @@ pub(super) fn col_edge(geo: &Geo, sh: &Sheet, x: f32) -> Option<(u32, f32)> {
  }
  
  pub(super) fn row_edge(geo: &Geo, sh: &Sheet, y: f32) -> Option<(u32, f32)> {
-+    row_edge_within(geo, sh, y, 3.0)
++    row_edge_within(geo, sh, y, |_| ROW_EDGE_REACH)
 +}
 +
-+/// The row whose bottom edge is within `reach` points of `y`, and that edge.
-+pub(super) fn row_edge_within(geo: &Geo, sh: &Sheet, y: f32, reach: f32) -> Option<(u32, f32)> {
++/// A finger's row edge on the phone, as [`touch_col_edge`] for columns.
++pub(super) fn touch_row_edge(geo: &Geo, sh: &Sheet, sel: &gridcraft_engine::Selection, y: f32) -> Option<(u32, f32)> {
++    let selected = |r: u32| sel.ranges.iter().any(|g| g.is_full_rows() && g.start.row <= r && r <= g.end.row);
++    row_edge_within(geo, sh, y, |r| if selected(r) { TOUCH_EDGE_REACH } else { ROW_EDGE_REACH })
++}
++
++/// The row whose bottom edge is within `reach(row)` points of `y`, and that edge.
++fn row_edge_within(geo: &Geo, sh: &Sheet, y: f32, reach: impl Fn(u32) -> f32) -> Option<(u32, f32)> {
      let r = geo.row_at(sh, y);
      for rr in [r, r.saturating_sub(1)] {
          let edge = geo.y(sh, rr) + sh.row_height(rr) * geo.z;
 -        if (y - edge).abs() <= 3.0 {
-+        if (y - edge).abs() <= reach {
++        if (y - edge).abs() <= reach(rr) {
              return Some((rr, edge));
          }
      }
@@ -5034,10 +5055,10 @@ index dedead69..72430245 100644
              }
          }
 diff --git a/crates/ui-egui/src/grid/show.rs b/crates/ui-egui/src/grid/show.rs
-index 34b76c98..e2784d6a 100644
+index 34b76c98..a9ce0b67 100644
 --- a/crates/ui-egui/src/grid/show.rs
 +++ b/crates/ui-egui/src/grid/show.rs
-@@ -1,19 +1,109 @@
+@@ -1,19 +1,110 @@
 +#[cfg(test)]
 +use super::CellRef;
  use super::Trace;
@@ -5045,7 +5066,7 @@ index 34b76c98..e2784d6a 100644
  use super::editor::{in_cell_editor, list_picker, validation_arrow};
  use super::geo::Geo;
 -use super::interact::{interact, paint_freeze_handles};
-+use super::interact::{TOUCH_EDGE_REACH, col_edge_within, interact, paint_freeze_handles, row_edge_within};
++use super::interact::{interact, paint_freeze_handles, touch_col_edge, touch_row_edge};
  use super::menus::{context_menu, error_check_tag, fill_menu, fill_options_tag, filter_menu, header_menu, object_menu};
  use super::quadrant::{QuadrantPaint, mirror_painted, paint_quadrant};
  use super::selection::{SelectionPaintInput, paint_selection};
@@ -5136,8 +5157,9 @@ index 34b76c98..e2784d6a 100644
 +    {
 +        return true;
 +    }
-+    (geo.in_col_header(p) && col_edge_within(&geo, sh, p.x, TOUCH_EDGE_REACH).is_some())
-+        || (geo.in_row_header(p) && row_edge_within(&geo, sh, p.y, TOUCH_EDGE_REACH).is_some())
++    let sel = app.session.active().map(|d| d.selection.clone()).unwrap_or_default();
++    (geo.in_col_header(p) && touch_col_edge(&geo, sh, &sel, p.x).is_some())
++        || (geo.in_row_header(p) && touch_row_edge(&geo, sh, &sel, p.y).is_some())
 +        || (geo.in_cells(p) && app.editor.as_ref().is_some_and(|e| e.can_point()))
 +}
 +
@@ -5153,7 +5175,7 @@ index 34b76c98..e2784d6a 100644
  
  /// The line positions and outlines of sheet `si`: the ones built for it before while it is the
  /// same sheet, else built now and kept (see `GridState::lines`).
-@@ -47,13 +137,10 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
+@@ -47,13 +138,10 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
      let available = ui.available_rect_before_wrap();
      // A right-to-left sheet has its vertical scrollbar on the left.
      let rtl = app.session.active().and_then(|d| d.wb.active()).is_some_and(|s| s.right_to_left);
@@ -5171,7 +5193,7 @@ index 34b76c98..e2784d6a 100644
      app.grid.rect = Some(rect);
      let Some(d) = app.session.active() else { return };
      let wb: Arc<Workbook> = d.wb.clone();
-@@ -84,7 +171,9 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
+@@ -84,7 +172,9 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
      };
      // Scrolling.
      let (scroll_delta, zoom_delta, modifiers, now) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.modifiers, i.time));
@@ -5182,7 +5204,7 @@ index 34b76c98..e2784d6a 100644
          if zoom_delta != 1.0 {
              // egui's zoom factor is e^(speed × points); one notch is `line_scroll_speed` points.
              let notch = ui.ctx().options(|o| o.input_options.scroll_zoom_speed * o.input_options.line_scroll_speed);
-@@ -129,8 +218,9 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
+@@ -129,8 +219,9 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
          }
      }
      // A one-finger touch drag pans the sheet, the content following the finger; it doesn't select.
@@ -5194,7 +5216,7 @@ index 34b76c98..e2784d6a 100644
          app.grid.touch_pan = true;
      }
      if app.grid.touch_pan && resp.dragged() && ui.input(|i| i.multi_touch().is_none()) {
-@@ -171,7 +261,7 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
+@@ -171,7 +262,7 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
      let outline = selection_outline(app, ui, &geo, sh, &sel, place, now);
      app.grid.geo = Some(geo.clone());
      let painter = ui.painter_at(rect);
@@ -5203,7 +5225,7 @@ index 34b76c98..e2784d6a 100644
      // Everything up to the headers is painted in logical (left-to-right) coordinates.
      let mirror_from = painter.add(egui::Shape::Noop);
      // A rule over a whole column scans it for its statistics: done once per change of the sheet,
-@@ -236,7 +326,7 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
+@@ -236,7 +327,7 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
      if geo.paper.is_some() {
          crate::paper_view::paint_rulers(app, &painter, rect, &geo, &t);
      }
@@ -5212,18 +5234,22 @@ index 34b76c98..e2784d6a 100644
      let track_x = vertical_scroll_track(available, rect, rtl);
      // The track starts below the column headings and frozen rows; the bar's column beside them
      // takes its colour too instead of showing a light square in dark mode.
-@@ -359,7 +449,9 @@ impl<F: Fn(&mut SheetApp, egui::Vec2) -> Geo> ActiveCellVisibility<'_, F> {
+@@ -359,7 +450,13 @@ impl<F: Fn(&mut SheetApp, egui::Vec2) -> Geo> ActiveCellVisibility<'_, F> {
      }
  }
  
 -fn show_grid_interactions(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Response, geo: &Geo, sh: &Sheet, wb: &Workbook) {
 +fn show_grid_interactions(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Response, geo: &Geo, sh: &Sheet, wb: &Workbook, pinch_busy: bool) {
 +    // Phone handles and long presses take their presses first (see `phone::touch_gestures`).
++    // A second finger ends a Fill drag without filling: the pinch takes the gesture.
++    if pinch_busy && matches!(app.grid.drag, Drag::Fill { .. }) {
++        app.grid.drag = Drag::None;
++    }
 +    let gesture = pinch_busy || crate::phone::touch_gestures(app, ui, geo, sh);
      let previous_popups = (app.grid.filter_menu, app.grid.list_picker, app.grid.header_menu, app.grid.fill_menu);
      // A pan the grid never saw end (it was hidden mid-drag) must not swallow the next press.
      if app.grid.touch_pan && !resp.dragged() && !resp.drag_stopped() {
-@@ -370,7 +462,7 @@ fn show_grid_interactions(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Re
+@@ -370,7 +467,7 @@ fn show_grid_interactions(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Re
          if !resp.dragged() {
              app.grid.touch_pan = false;
          }
@@ -5232,7 +5258,7 @@ index 34b76c98..e2784d6a 100644
          crate::paper_view::interact(app, ui, resp, geo, sh, wb);
          interact(app, ui, resp, geo, sh, wb);
      }
-@@ -706,6 +798,8 @@ pub(crate) struct OverlayInput<'a> {
+@@ -706,6 +803,8 @@ pub(crate) struct OverlayInput<'a> {
  
  pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
      let OverlayInput { app, ui, painter: p, geo, workbook: wb, sheet_index: si, sheet: sh, selection: sel } = input;
@@ -5241,7 +5267,7 @@ index 34b76c98..e2784d6a 100644
      // Validation dropdown arrow for the active cell.
      if app.editor.is_none()
          && let Some(r) = validation_arrow(sh, geo, sel.active)
-@@ -717,6 +811,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
+@@ -717,6 +816,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
      }
      // Input message of the active cell's validation, hidden while its list is open: it would cover the items.
      if app.editor.is_none()
@@ -5249,7 +5275,7 @@ index 34b76c98..e2784d6a 100644
          && app.grid.list_picker != Some(sel.active)
          && let Some(dv) = sh.validations.iter().find(|d| d.ranges.iter().any(|r| r.contains(sel.active)))
          && dv.show_input
-@@ -743,7 +838,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
+@@ -743,7 +843,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
      let all_notes = app.session.show_all_notes;
      for (c, cm) in &sh.comments {
          let show = cm.visible || (all_notes && !cm.threaded) || hover == Some(*c);
@@ -5258,7 +5284,7 @@ index 34b76c98..e2784d6a 100644
              continue;
          }
          let r = geo.cell_rect(sh, *c);
-@@ -771,6 +866,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
+@@ -771,6 +871,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
      // Hyperlink tooltip.
      if let Some(h) = hover.and_then(|c| sh.hyperlinks.get(&c))
          && app.editor.is_none()
@@ -5712,10 +5738,10 @@ index 9a45cca4..a93639b5 100644
      #[test]
 diff --git a/crates/ui-egui/src/phone.rs b/crates/ui-egui/src/phone.rs
 new file mode 100644
-index 00000000..7e05db64
+index 00000000..3eead762
 --- /dev/null
 +++ b/crates/ui-egui/src/phone.rs
-@@ -0,0 +1,1956 @@
+@@ -0,0 +1,1983 @@
 +//! The phone layout, the shared shell of the Craft phone apps (WordCraft, GridCraft, DeckCraft): a
 +//! narrow window (a phone) gets a top app bar, a fixed tab bar at the bottom and bottom sheets in
 +//! place of the ribbon, title bar and sheet tabs. The tab bar's first slot is the active sheet:
@@ -6920,8 +6946,8 @@ index 00000000..7e05db64
 +        Act::Comment => app.open_dialog("comment", json!({"threaded": true})),
 +        Act::Page(p) => set_palette(ctx, Some(p)),
 +        Act::Fill => {
-+            if let Some(range) = app.session.active().map(|d| d.selection.current()) {
-+                ctx.data_mut(|d| d.insert_temp(fill_id(), range));
++            if let Some(key) = fill_key(app) {
++                ctx.data_mut(|d| d.insert_temp(fill_id(), key));
 +                app.toast = Some(("Drag the square to fill".into(), crate::now_ms()));
 +            }
 +        }
@@ -7264,9 +7290,10 @@ index 00000000..7e05db64
 +/// they fit; the rest open the More sheet, so the bar never scrolls sideways.
 +const BAR_VISIBLE: usize = 4;
 +
-+/// How many actions fit before the "More" slot in a bar `width` points wide, never fewer than [`BAR_VISIBLE`].
++/// How many actions fit before the "More" slot in a bar `width` points wide, never fewer than [`BAR_VISIBLE`]:
++/// the bar's 4 pt margins aside, each button takes [`BAR_BTN_W`] and the item spacing (6 pt) between two.
 +fn bar_visible(width: f32) -> usize {
-+    let slots = ((width - 8.0) / BAR_BTN_W).max(0.0) as usize;
++    let slots = ((width - 8.0 + 6.0) / (BAR_BTN_W + 6.0)).max(0.0) as usize;
 +    slots.saturating_sub(1).clamp(BAR_VISIBLE, BAR_ITEMS.len())
 +}
 +
@@ -7313,10 +7340,16 @@ index 00000000..7e05db64
 +    egui::Id::unique("phone_handle_tap_press")
 +}
 +
-+/// The selection Fill was armed for (the action bar's Fill). While the selection is still that area, its
-+/// bottom-right handle fills instead of resizing it; selecting anything else, or one fill, ends it.
++/// The selection Fill was armed for (the action bar's Fill), as [`fill_key`] gives it. While the selection
++/// is still that area of that sheet, its bottom-right handle fills instead of resizing it; selecting
++/// anything else, or one fill, ends it.
 +fn fill_id() -> egui::Id {
 +    egui::Id::unique("phone_fill_source")
++}
++
++/// The active selection's area with its document and sheet: (document uid, sheet index, area).
++fn fill_key(app: &SheetApp) -> Option<(u64, usize, RangeRef)> {
++    app.session.active().map(|d| (d.uid, d.wb.active_sheet(), d.selection.current()))
 +}
 +
 +/// The selection area after a handle drag: the corner opposite the dragged handle stays where it is,
@@ -7342,6 +7375,29 @@ index 00000000..7e05db64
 +    d
 +}
 +
++/// A Fill drag follows the finger, also once the selection's corner has scrolled out of view and its
++/// handle is no longer drawn; the grid paints the area to fill, as for the desktop's fill handle. A
++/// second finger cancels it. When the finger leaves, the area it reached is filled, and Fill ends.
++/// Returns whether a Fill drag took this frame.
++fn follow_fill(app: &mut SheetApp, ctx: &Context, geo: &Geo, sh: &Sheet, cur: RangeRef, down: bool, multi: bool) -> bool {
++    let grid::Drag::Fill { target: Some(target), menu: false } = app.grid.drag else { return false };
++    if multi {
++        app.grid.drag = grid::Drag::None;
++    } else if down {
++        if let Some(p) = ctx.input(|i| i.pointer.interact_pos()).map(|p| geo.mirror_pos(p)) {
++            let p = Pos2::new(p.x.clamp(geo.cells.left() + 1.0, geo.cells.right() - 1.0), p.y.clamp(geo.cells.top() + 1.0, geo.cells.bottom() - 1.0));
++            app.grid.drag = grid::Drag::Fill { target: Some(grid::fill_target(cur, geo.cell_at(sh, p))), menu: false };
++            grid::scroll_by(app, edge_scroll(geo.cells, p));
++            ctx.request_repaint();
++        }
++    } else {
++        app.grid.drag = grid::Drag::None;
++        ctx.data_mut(|d| d.remove::<(u64, usize, RangeRef)>(fill_id()));
++        grid::fill_to(app, cur, target, false);
++    }
++    true
++}
++
 +/// Runs in the grid after it is painted, before its own input. Draws the handles at the selection's
 +/// top-left and bottom-right corners and takes their drags, opens the action bar on a long press, and
 +/// draws the bar. Returns whether a handle or a long press took this frame, so the grid skips its own
@@ -7361,9 +7417,9 @@ index 00000000..7e05db64
 +    // A press on a filter arrow under a handle is the arrow's (see below): a long press does not start there.
 +    let mut arrow_down = false;
 +    // Fill: the bottom-right handle, drawn square, fills from the selection; the top-left one is hidden.
-+    let filling = ctx.data(|d| d.get_temp::<RangeRef>(fill_id())) == Some(cur);
++    let filling = fill_key(app).is_some_and(|key| ctx.data(|d| d.get_temp::<(u64, usize, RangeRef)>(fill_id())) == Some(key));
 +    if !filling {
-+        ctx.data_mut(|d| d.remove::<RangeRef>(fill_id()));
++        ctx.data_mut(|d| d.remove::<(u64, usize, RangeRef)>(fill_id()));
 +    }
 +    let (down, origin, started, decided, multi, now) = ctx.input(|i| {
 +        (
@@ -7425,10 +7481,10 @@ index 00000000..7e05db64
 +        if let Some(p) = resp.interact_pointer_pos().map(|p| geo.mirror_pos(p)) {
 +            let p = Pos2::new(p.x.clamp(geo.cells.left() + 1.0, geo.cells.right() - 1.0), p.y.clamp(geo.cells.top() + 1.0, geo.cells.bottom() - 1.0));
 +            if filling {
-+                // The grid paints the area to fill, as for the desktop's fill handle.
-+                app.grid.drag = grid::Drag::Fill { target: Some(grid::fill_target(cur, geo.cell_at(sh, p))), menu: false };
-+                grid::scroll_by(app, edge_scroll(geo.cells, p));
-+                ctx.request_repaint();
++                // The Fill drag starts; below, it follows the finger.
++                if !matches!(app.grid.drag, grid::Drag::Fill { .. }) {
++                    app.grid.drag = grid::Drag::Fill { target: Some(cur), menu: false };
++                }
 +                continue;
 +            }
 +            let range = handle_range(cur, moving_start, geo.cell_at(sh, p));
@@ -7447,14 +7503,7 @@ index 00000000..7e05db64
 +        }
 +    }
 +
-+    // The finger leaves a Fill drag: the area it reached is filled, and Fill ends.
-+    if filling
-+        && !down
-+        && let grid::Drag::Fill { target: Some(target), menu: false } = app.grid.drag
-+    {
-+        app.grid.drag = grid::Drag::None;
-+        ctx.data_mut(|d| d.remove::<RangeRef>(fill_id()));
-+        grid::fill_to(app, cur, target, false);
++    if filling && follow_fill(app, &ctx, geo, sh, cur, down, multi) {
 +        took = true;
 +    }
 +
@@ -7614,9 +7663,13 @@ index 00000000..7e05db64
 +    #[test]
 +    fn the_action_bar_shows_fill_where_it_fits_and_keeps_more_on_a_phone() {
 +        // A 412 pt phone: four actions and More (Fill is in More). A tablet held upright in the phone
-+        // layout, 560 pt wide: Fill and Fill Down join them.
++        // layout, 560 pt wide: Fill joins them.
 +        assert_eq!(bar_visible(412.0 - 2.0 * GUTTER), BAR_VISIBLE);
-+        assert_eq!(bar_visible(560.0 - 2.0 * GUTTER), 6);
++        assert_eq!(bar_visible(560.0 - 2.0 * GUTTER), 5);
++        // A phone on its side, 700 pt wide: every button, More included, ends inside the bar.
++        let width = 700.0 - 2.0 * GUTTER;
++        let n = bar_visible(width) as f32 + 1.0;
++        assert!(8.0 + n * BAR_BTN_W + (n - 1.0) * 6.0 <= width, "{n} buttons overflow {width} pt");
 +        assert_eq!(BAR_ITEMS[4].0, "Fill");
 +        assert_eq!(bar_visible(0.0), BAR_VISIBLE, "a bar too narrow still keeps its first actions");
 +        assert_eq!(bar_visible(10_000.0), BAR_ITEMS.len(), "never more slots than actions");
@@ -11304,14 +11357,14 @@ index 00000000..4aeb3b21
 +}
 diff --git a/crates/ui-egui/tests/it/phone_touch_editing.rs b/crates/ui-egui/tests/it/phone_touch_editing.rs
 new file mode 100644
-index 00000000..cfa8ecae
+index 00000000..0bcf6300
 --- /dev/null
 +++ b/crates/ui-egui/tests/it/phone_touch_editing.rs
-@@ -0,0 +1,201 @@
-+//! Editing with one finger on the phone: a drag from the line between two column or row headings
-+//! resizes the column or row, a drag over the cells while a formula is written points at a range, and
-+//! the action bar's Fill turns the selection's bottom-right handle into a fill handle. None of them
-+//! pans the grid, while a drag elsewhere on the headings still does.
+@@ -0,0 +1,305 @@
++//! Editing with one finger on the phone: a drag from the edge of a selected column's or row's heading
++//! resizes it, a drag over the cells while a formula is written points at a range, and the action
++//! bar's Fill turns the selection's bottom-right handle into a fill handle. None of them pans the grid,
++//! while a drag elsewhere on the headings still does.
 +
 +use egui::{Event, Modifiers, PointerButton, Pos2, TouchDeviceId, TouchId, TouchPhase, vec2};
 +use egui_kittest::kittest::Queryable;
@@ -11411,9 +11464,15 @@ index 00000000..cfa8ecae
 +    Pos2::new(a1.right() + dx, (g.head_top() + g.cells.top()) / 2.0)
 +}
 +
++fn select(range: &'static str) -> impl FnOnce(&mut Session) {
++    move |s| {
++        s.execute("selection.set", json!({"range": range})).unwrap();
++    }
++}
++
 +#[test]
-+fn a_finger_on_the_line_between_two_column_headings_widens_the_column() {
-+    let mut h = harness(|_| {});
++fn a_finger_on_a_selected_columns_edge_widens_the_column() {
++    let mut h = harness(select("A:A"));
 +    let (before, scroll0) = (col_width(&h, 0), scroll(&h));
 +    // A finger lands beside the line, not on it: a few points off still grabs it.
 +    let at = a_b_line(&h, 8.0);
@@ -11424,15 +11483,51 @@ index 00000000..cfa8ecae
 +}
 +
 +#[test]
-+fn a_finger_on_the_line_between_two_row_headings_heightens_the_row() {
++fn a_finger_that_leaves_a_columns_edge_mostly_downwards_still_resizes() {
++    // The drag is recognised once the finger is already below the headings: the press point decides.
++    let mut h = harness(select("A:A"));
++    let (before, scroll0) = (col_width(&h, 0), scroll(&h));
++    let at = a_b_line(&h, 6.0);
++    drag(&mut h, at, at + vec2(40.0, 120.0));
++    assert!(col_width(&h, 0) > before + 15.0, "column A widened: {before} -> {}", col_width(&h, 0));
++    assert_eq!(scroll(&h), scroll0, "the grid did not pan");
++}
++
++#[test]
++fn a_finger_beside_an_unselected_columns_edge_pans() {
 +    let mut h = harness(|_| {});
++    let (before, scroll0) = (col_width(&h, 0), scroll(&h));
++    let at = a_b_line(&h, 8.0);
++    drag(&mut h, at, at - vec2(80.0, 0.0));
++    assert_eq!(col_width(&h, 0), before, "no column was resized");
++    assert!(scroll(&h).x > scroll0.x, "the sheet panned: {scroll0:?} -> {:?}", scroll(&h));
++}
++
++/// A point on the row headings, `dy` points below the line under row 1.
++fn row_1_line(h: &Harness, dy: f32) -> Pos2 {
++    let g = geo(h);
++    Pos2::new((g.head_left() + g.cells.left()) / 2.0, cell_rect(h, "A1").bottom() + dy)
++}
++
++#[test]
++fn a_finger_on_a_selected_rows_edge_heightens_the_row() {
++    let mut h = harness(select("1:1"));
 +    let (before, scroll0) = (row_height(&h, 0), scroll(&h));
-+    let a1 = cell_rect(&h, "A1");
-+    let g = geo(&h);
-+    let at = Pos2::new((g.head_left() + g.cells.left()) / 2.0, a1.bottom() - 6.0);
++    let at = row_1_line(&h, -6.0);
 +    drag(&mut h, at, at + vec2(0.0, 40.0));
 +    assert!(row_height(&h, 0) > before + 15.0, "row 1 grew: {before} -> {}", row_height(&h, 0));
 +    assert_eq!(scroll(&h), scroll0, "the grid did not pan");
++}
++
++#[test]
++fn a_finger_drag_along_the_row_headings_pans() {
++    // Rows are thinner than a finger: their edges are grabbed from afar only once selected.
++    let mut h = harness(|_| {});
++    let (before, scroll0) = (row_height(&h, 2), scroll(&h));
++    let at = row_1_line(&h, 0.0) + vec2(0.0, cell_rect(&h, "A3").center().y - cell_rect(&h, "A1").bottom());
++    drag(&mut h, at, at - vec2(0.0, 120.0));
++    assert_eq!(row_height(&h, 2), before, "no row was resized");
++    assert!(scroll(&h).y > scroll0.y, "the sheet panned: {scroll0:?} -> {:?}", scroll(&h));
 +}
 +
 +#[test]
@@ -11494,6 +11589,68 @@ index 00000000..cfa8ecae
 +    }
 +    assert_eq!(value(&h, "A5"), Value::Empty, "the fill stops where the finger did");
 +    assert_eq!(scroll(&h), scroll0, "the grid did not pan");
++}
++
++#[test]
++fn a_fill_drag_held_at_the_bottom_edge_scrolls_and_fills_past_the_first_screen() {
++    let mut h = fill_armed_on_a1();
++    let g = geo(&h);
++    let first_screen = {
++        let app = h.state();
++        let sh = app.session.active().unwrap().wb.active().unwrap();
++        g.cell_at(sh, Pos2::new(g.cells.left() + 2.0, g.cells.bottom() - 2.0)).row
++    };
++    let from = bottom_right_handle(&h, "A1");
++    let edge = Pos2::new(cell_rect(&h, "A1").center().x, g.cells.bottom() - 4.0);
++    h.input_mut().events.push(Event::PointerMoved(from));
++    h.run_steps(1);
++    touch(&mut h, TouchPhase::Start, from);
++    h.run_steps(2);
++    for i in 1..=10 {
++        touch(&mut h, TouchPhase::Move, from + (edge - from) * (i as f32 / 10.0));
++        h.run_steps(1);
++    }
++    // Held at the edge: the grid scrolls on while the finger stays.
++    for _ in 0..30 {
++        touch(&mut h, TouchPhase::Move, edge);
++        h.run_steps(1);
++    }
++    touch(&mut h, TouchPhase::End, edge);
++    h.run_steps(4);
++    let past = CellRef::new(first_screen + 5, 0).a1();
++    assert_eq!(value(&h, &past), Value::Number(2.0), "{past}, past the first screen (row {}), is filled", first_screen + 1);
++}
++
++#[test]
++fn a_second_finger_cancels_a_fill_drag() {
++    let mut h = fill_armed_on_a1();
++    let (from, to) = (bottom_right_handle(&h, "A1"), cell_rect(&h, "A4").center());
++    h.input_mut().events.push(Event::PointerMoved(from));
++    h.run_steps(1);
++    touch(&mut h, TouchPhase::Start, from);
++    h.run_steps(2);
++    for i in 1..=10 {
++        touch(&mut h, TouchPhase::Move, from + (to - from) * (i as f32 / 10.0));
++        h.run_steps(1);
++    }
++    // A second finger lands and pinches; then both leave.
++    let other = to + vec2(80.0, 80.0);
++    h.input_mut().events.push(Event::Touch { device_id: TouchDeviceId(1), id: TouchId(1), phase: TouchPhase::Start, pos: other, force: None });
++    h.run_steps(2);
++    for i in 1..=5 {
++        h.input_mut().events.push(Event::Touch {
++            device_id: TouchDeviceId(1),
++            id: TouchId(1),
++            phase: TouchPhase::Move,
++            pos: other + vec2(10.0, 10.0) * i as f32,
++            force: None,
++        });
++        h.run_steps(1);
++    }
++    h.input_mut().events.push(Event::Touch { device_id: TouchDeviceId(1), id: TouchId(1), phase: TouchPhase::End, pos: other, force: None });
++    touch(&mut h, TouchPhase::End, to);
++    h.run_steps(4);
++    assert_eq!(value(&h, "A2"), Value::Empty, "nothing was filled");
 +}
 +
 +#[test]

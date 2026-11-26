@@ -61,8 +61,8 @@ All ports are MIT or Apache-2.0, like the apps.
   upstream v0.19.1 release, plus release signing and the upstream version in the Gradle app.
   GridCraft's patch also has touch fixes made here, with tests in
   `crates/ui-egui/tests/it/phone_touch_editing.rs`:
-  - a finger dragged from the line between two column or row headings resizes the column or row
-    (the sheet used to pan);
+  - select a column or row by its heading, then drag the line at its edge with a finger to resize
+    it (the sheet used to pan); a drag elsewhere on the headings still pans;
   - *Fill* in the long-press bar turns the selection's corner handle into a fill handle: drag it to
     copy a formula or continue a series;
   - while a formula is being written, a drag over the cells picks the range (`A1:A3`);
