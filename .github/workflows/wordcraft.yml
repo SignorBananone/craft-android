@@ -1,0 +1,122 @@
+# Builds WordCraft for Android from the latest official storytold/wordcraft release, once a week
+# or by hand, and publishes the signed APK as a release of this repository (tag wordcraft-vX.Y.Z).
+# A week without a new upstream release builds nothing.
+name: wordcraft-android
+
+on:
+  schedule:
+    - cron: "17 4 * * 1" # Mondays 04:17 UTC
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Upstream tag to build (empty: latest release)"
+        required: false
+      rebuild:
+        description: "Build even if this tag is already released (bumps the build number)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wordcraft-android
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      UPSTREAM: storytold/wordcraft
+      NDK_VERSION: "30.0.16248370"
+    steps:
+      - name: Pick the upstream release
+        id: pick
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REBUILD: ${{ inputs.rebuild }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-$(gh release view -R "$UPSTREAM" --json tagName -q .tagName)}"
+          [[ "$tag" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { echo "unexpected tag: $tag"; exit 1; }
+          # Builds of this tag already released here: each rebuild gets the next build number.
+          rev=$(gh release list -R "$GITHUB_REPOSITORY" --limit 200 --json tagName -q '.[].tagName' | grep -c "^wordcraft-$tag\(-r[0-9]*\)\?$" || true)
+          if [ "$rev" -gt 0 ] && [ "$REBUILD" != "true" ]; then
+            echo "wordcraft-$tag already released, nothing to do"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          code=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 10000 + BASH_REMATCH[3] * 100 + rev ))
+          release="wordcraft-$tag"; [ "$rev" -gt 0 ] && release="$release-r$rev"
+          { echo "skip=false"; echo "tag=$tag"; echo "name=${tag#v}"; echo "code=$code"; echo "release=$release"; } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.pick.outputs.skip == 'false'
+        with:
+          path: overlay
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.pick.outputs.skip == 'false'
+        with:
+          repository: ${{ env.UPSTREAM }}
+          ref: ${{ steps.pick.outputs.tag }}
+          path: upstream
+          persist-credentials: false
+
+      - name: Add the Android app to the upstream source
+        if: steps.pick.outputs.skip == 'false'
+        run: |
+          set -euo pipefail
+          cp -r overlay/wordcraft/app-android upstream/apps/wordcraft-android
+          git -C upstream apply --3way "$GITHUB_WORKSPACE/overlay/wordcraft/engine.patch"
+
+      - name: Toolchains (Java 17, NDK, Rust Android target, cargo-ndk)
+        if: steps.pick.outputs.skip == 'false'
+        run: |
+          set -euo pipefail
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+          rustup toolchain install stable --profile minimal --target aarch64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+
+      - name: Bridge tests (they drive the engine through the JNI calls)
+        if: steps.pick.outputs.skip == 'false'
+        working-directory: upstream
+        run: cargo test -q -p wordcraft-android
+
+      - name: Build the signed APK
+        if: steps.pick.outputs.skip == 'false'
+        working-directory: upstream/apps/wordcraft-android
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ORG_GRADLE_PROJECT_WORDCRAFT_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_WORDCRAFT_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_WORDCRAFT_KEY_ALIAS: craft
+        run: |
+          set -euo pipefail
+          [ -n "$KEYSTORE_B64" ] || { echo "secret ANDROID_KEYSTORE_B64 missing"; exit 1; }
+          ks="$RUNNER_TEMP/release.p12"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$ks"
+          ./gradlew --no-daemon -q testReleaseUnitTest assembleRelease -Pabis=arm64-v8a \
+            -PWORDCRAFT_KEYSTORE="$ks" \
+            -PcraftVersionCode=${{ steps.pick.outputs.code }} -PcraftVersionName=${{ steps.pick.outputs.name }}
+          rm -f "$ks"
+          apk=app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify "$apk"
+          cp "$apk" "$RUNNER_TEMP/wordcraft-${{ steps.pick.outputs.tag }}-arm64.apk"
+
+      - name: Publish the release
+        if: steps.pick.outputs.skip == 'false'
+        run: |
+          set -euo pipefail
+          apk="$RUNNER_TEMP/wordcraft-${{ steps.pick.outputs.tag }}-arm64.apk"
+          (cd "$RUNNER_TEMP" && sha256sum "${apk##*/}") | tee "$apk.sha256"
+          tag=${{ steps.pick.outputs.tag }}
+          cat > "$RUNNER_TEMP/notes.md" <<NOTES
+          Build non ufficiale per uso personale, da [$UPSTREAM $tag](https://github.com/$UPSTREAM/releases/tag/$tag) con il port Android di [VenTheZone/wordcraft](https://github.com/VenTheZone/wordcraft), adattato con l'aiuto di un LLM. Fornita così com'è, senza garanzie e senza responsabilità per malfunzionamenti o danni: vedi il README.
+
+          *Unofficial personal build, adapted with the help of an LLM. Provided as is, without warranty or liability.*
+          NOTES
+          gh release create "${{ steps.pick.outputs.release }}" "$apk" "$apk.sha256" -R "$GITHUB_REPOSITORY" \
+            --title "WordCraft $tag (Android)" --notes-file "$RUNNER_TEMP/notes.md"

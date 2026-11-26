@@ -1,0 +1,333 @@
+diff --git a/crates/engine/src/cmd/draw.rs b/crates/engine/src/cmd/draw.rs
+index f762cb30..e3e19f86 100644
+--- a/crates/engine/src/cmd/draw.rs
++++ b/crates/engine/src/cmd/draw.rs
+@@ -219,6 +219,13 @@ pub fn specs() -> Vec<CommandSpec> {
+         .params(r#"{"page"?: n, "x"?: pt, "y"?: pt}  (no point: use the eraser; a point: delete the ink stroke there)"#)
+         .pure(),
+         CommandSpec::new("draw.pen", "Pen", "Draw › Pens", |s, v| pen(s, v, InkTool::Pen)).params(PEN_PARAMS).pure(),
++        // One key or click to start writing with the pen, the same again to put it down.
++        CommandSpec::new("draw.togglePen", "Toggle Pen", "Draw › Pens", |s, _| {
++            s.view.draw.mode = if s.view.draw.mode.pen().is_some() { DrawMode::Select } else { DrawMode::Pen(InkTool::Pen) };
++            state(s)
++        })
++        .key("Mod+Alt+Shift+P")
++        .pure(),
+         CommandSpec::new("draw.pencil", "Pencil", "Draw › Pens", |s, v| pen(s, v, InkTool::Pencil)).params(PEN_PARAMS).pure(),
+         CommandSpec::new("draw.highlighter", "Highlighter", "Draw › Pens", |s, v| pen(s, v, InkTool::Highlighter)).params(PEN_PARAMS).pure(),
+         CommandSpec::new("draw.addPen", "Add Pen", "Draw › Pens", add_pen)
+diff --git a/crates/engine/src/cmd/draw/tests.rs b/crates/engine/src/cmd/draw/tests.rs
+index 90a758e1..f1a68e4f 100644
+--- a/crates/engine/src/cmd/draw/tests.rs
++++ b/crates/engine/src/cmd/draw/tests.rs
+@@ -73,6 +73,20 @@ fn the_eraser_removes_the_stroke_under_the_point_and_hide_ink_hides_it() {
+     assert_eq!(s.view.draw.mode, super::DrawMode::Select);
+ }
+ 
++#[test]
++fn toggle_pen_picks_the_pen_up_and_puts_it_down() {
++    let mut s = session();
++    s.run("draw.togglePen", &json!({})).unwrap();
++    assert_eq!(s.view.draw.mode, super::DrawMode::Pen(InkTool::Pen));
++    s.run("draw.togglePen", &json!({})).unwrap();
++    assert_eq!(s.view.draw.mode, super::DrawMode::Select);
++    // From the eraser it goes to the pen, not back to selecting.
++    s.run("draw.eraser", &json!({})).unwrap();
++    s.run("draw.togglePen", &json!({})).unwrap();
++    assert_eq!(s.view.draw.mode, super::DrawMode::Pen(InkTool::Pen));
++    assert_eq!(crate::cmd::registry().by_shortcut("Mod+Alt+Shift+P").map(|c| c.id), Some("draw.togglePen"));
++}
++
+ /// #445: a turned stroke is erased where it is drawn, not where it was before the turn.
+ #[test]
+ fn a_rotated_stroke_is_erased_where_it_is_drawn() {
+diff --git a/crates/engine/src/cmd/edit.rs b/crates/engine/src/cmd/edit.rs
+index ae221791..47e026b0 100644
+--- a/crates/engine/src/cmd/edit.rs
++++ b/crates/engine/src/cmd/edit.rs
+@@ -215,6 +215,7 @@ fn copy_with(s: &mut Session, whole: Option<&Path>) -> CmdResult {
+ /// #816) and as RTF for the host to put on the system clipboard too, so other programs keep the
+ /// formatting; and for a copy of one equation alone, its MathML (#1297).
+ pub(crate) fn copy_result(s: &mut Session) -> Value {
++    s.clipboard_rev = s.clipboard_rev.saturating_add(1);
+     (s.clipboard_html, s.clipboard_rtf) = match &s.clipboard {
+         Some(f) => {
+             let mut d = f.to_document();
+diff --git a/crates/engine/src/session.rs b/crates/engine/src/session.rs
+index d72beb9e..a8d1b19a 100644
+--- a/crates/engine/src/session.rs
++++ b/crates/engine/src/session.rs
+@@ -19,6 +19,7 @@ mod history;
+ mod ime;
+ mod layout;
+ mod lifecycle;
++mod page_view;
+ mod query;
+ mod run;
+ mod snapshot;
+@@ -71,6 +72,9 @@ pub struct Session {
+     /// HTML for the system clipboard beside [`Self::clipboard_text`]: the copy's formatting for
+     /// programs that read HTML, equations as MathML (#816); empty when nothing was copied.
+     pub clipboard_html: String,
++    /// Counts the copies and cuts, so a host can tell a new copy from an old one even when the
++    /// text is the same. Not document state: undo leaves it alone.
++    pub clipboard_rev: u64,
+     /// RTF for the system clipboard beside [`Self::clipboard_html`], for programs that read RTF
+     /// rather than HTML; empty when nothing was copied.
+     pub clipboard_rtf: String,
+diff --git a/crates/engine/src/session/documents.rs b/crates/engine/src/session/documents.rs
+index 8c8d5bb4..333a164e 100644
+--- a/crates/engine/src/session/documents.rs
++++ b/crates/engine/src/session/documents.rs
+@@ -253,6 +253,7 @@ impl Session {
+             clipboard: _,
+             clipboard_text: _,
+             clipboard_html: _,
++            clipboard_rev: _,
+             clipboard_rtf: _,
+             clip_history: _,
+             registry: _,
+diff --git a/crates/engine/src/session/lifecycle.rs b/crates/engine/src/session/lifecycle.rs
+index 0b09db92..0f27c1a7 100644
+--- a/crates/engine/src/session/lifecycle.rs
++++ b/crates/engine/src/session/lifecycle.rs
+@@ -100,6 +100,7 @@ impl Session {
+             pending_move,
+             clipboard_text: String::new(),
+             clipboard_html: String::new(),
++            clipboard_rev: 0,
+             clipboard_rtf: String::new(),
+             clip_history: Default::default(),
+             find,
+diff --git a/crates/engine/src/session/page_view.rs b/crates/engine/src/session/page_view.rs
+new file mode 100644
+index 00000000..96f720c5
+--- /dev/null
++++ b/crates/engine/src/session/page_view.rs
+@@ -0,0 +1,64 @@
++//! How the open view draws pages: shared by every front end (egui, Android) so a page raster
++//! cache keys and renders the same way everywhere.
++use super::Session;
++use crate::cmd::view::ReadPageColor;
++use std::hash::{Hash, Hasher};
++use wordcraft_doc::Pos;
++
++impl Session {
++    /// Whether the pages are drawn dark: View › Switch Modes, or in Read Mode the Page color's
++    /// Inverse (Switch Modes is ignored there).
++    pub fn dark_page(&self) -> bool {
++        let v = &self.view;
++        if v.read_mode { v.read_page_color == ReadPageColor::Inverse } else { v.dark_mode }
++    }
++
++    /// Render options for this view's page rasters on screen: marks, markup, dark page, Read
++    /// Mode paper, header/body dimming. Text darkening is off; the macOS front end turns it on.
++    pub fn page_render_options(&self, dim_body: bool) -> wordcraft_render::RenderOptions {
++        let mut opts = wordcraft_render::RenderOptions::default();
++        opts.display.marks = self.view.marks;
++        opts.display.always = self.prefs.marks;
++        opts.display.placeholders = true;
++        opts.display.markup = self.view.show_markup;
++        // Ink Replay draws the ink itself, stroke by stroke, over pages without it.
++        opts.display.hide_ink = self.view.hide_ink || self.view.draw.replay;
++        opts.display.revisions = self.prefs.markup.clone();
++        opts.dark = self.dark_page();
++        opts.dark_paper = wordcraft_render::DARK_PAPER;
++        // A screen tint (View › Paper color) paints the page, unless the page is drawn dark.
++        if !opts.dark {
++            opts.paper = self.prefs.paper_color.color();
++        }
++        // In Read Mode the Page color sets the paper: Sepia and Inverse as before, None the
++        // selected screen tint (white without one).
++        if self.view.read_mode {
++            opts.read_paper = Some(match self.view.read_page_color {
++                ReadPageColor::None => self.prefs.paper_color.color(),
++                ReadPageColor::Sepia => wordcraft_render::SEPIA_PAPER,
++                ReadPageColor::Inverse => wordcraft_doc::props::Rgb::WHITE,
++            });
++        }
++        opts.display.dim_header = !dim_body;
++        opts.display.dim_body = dim_body;
++        opts
++    }
++
++    /// Fingerprint of everything outside the layout that changes how pages render: the view's
++    /// marks and markup, dark mode, the page colour and watermark, header/body dimming, the
++    /// media, and (while a drag lasts) the object left out of the page.
++    pub fn page_view_key(&self, dim_body: bool, hidden: Option<&Pos>) -> u64 {
++        let mut h = std::collections::hash_map::DefaultHasher::new();
++        let v = &self.view;
++        (v.marks, self.prefs.marks, v.show_markup, v.dark_mode, wordcraft_render::DARK_PAPER, v.hide_ink, v.draw.replay).hash(&mut h);
++        (v.read_mode, v.read_page_color, self.prefs.paper_color).hash(&mut h);
++        self.prefs.markup.hash(&mut h);
++        dim_body.hash(&mut h);
++        format!("{:?}{:?}{:?}", self.doc.settings.page_color, self.doc.settings.page_picture, self.doc.settings.watermark).hash(&mut h);
++        self.doc.media.len().hash(&mut h);
++        // A page drawn without a dragged object must not pass for the page with it: the drag starts
++        // and ends change the key once each, so the page is rendered again then and only then.
++        hidden.hash(&mut h);
++        h.finish()
++    }
++}
+diff --git a/crates/engine/src/session/snapshot.rs b/crates/engine/src/session/snapshot.rs
+index 282d12ee..e257e771 100644
+--- a/crates/engine/src/session/snapshot.rs
++++ b/crates/engine/src/session/snapshot.rs
+@@ -83,6 +83,7 @@ impl Session {
+             pending_move: _,
+             clipboard_text: _,
+             clipboard_html: _,
++            clipboard_rev: _,
+             clipboard_rtf: _,
+             clip_history: _,
+             find: _,
+diff --git a/crates/engine/src/tests.rs b/crates/engine/src/tests.rs
+index bad50faa..3ee083c4 100644
+--- a/crates/engine/src/tests.rs
++++ b/crates/engine/src/tests.rs
+@@ -18,6 +18,7 @@ mod fit_one_page;
+ mod font_sizes;
+ mod fonts;
+ mod ime_noop;
++mod page_view;
+ mod page_number_formats_in_lists;
+ mod para_tools;
+ mod revision_checks;
+@@ -1292,6 +1293,10 @@ fn copying_an_equation_puts_mathml_on_the_clipboard() {
+     assert!(html.contains("<msub><mrow><mi>x</mi></mrow><mrow><mi>s</mi></mrow></msub>"), "{html}");
+     assert!(html.contains("Speed"), "{html}");
+     assert_eq!(s.clipboard_html, html);
++    // Each copy counts, even a repeat of the same text.
++    assert_eq!(s.clipboard_rev, 1);
++    run(&mut s, "edit.copy", json!({}));
++    assert_eq!(s.clipboard_rev, 2);
+     assert!(r["text"].as_str().unwrap_or_default().contains("y=2x_s"));
+     let clip = r["text"].as_str().unwrap_or_default().to_string();
+ 
+@@ -1416,6 +1421,10 @@ fn copying_bold_text_puts_html_on_the_clipboard() {
+     let html = r["html"].as_str().unwrap_or_default().to_string();
+     assert!(html.contains("<strong>bold</strong>"), "{html}");
+     assert_eq!(s.clipboard_html, html);
++    // Each copy counts, even a repeat of the same text.
++    assert_eq!(s.clipboard_rev, 1);
++    run(&mut s, "edit.copy", json!({}));
++    assert_eq!(s.clipboard_rev, 2);
+ }
+ 
+ /// Bold and italic of a paragraph's character, in a document.
+diff --git a/crates/engine/src/tests/page_view.rs b/crates/engine/src/tests/page_view.rs
+new file mode 100644
+index 00000000..ee55b540
+--- /dev/null
++++ b/crates/engine/src/tests/page_view.rs
+@@ -0,0 +1,39 @@
++use crate::Session;
++use serde_json::json;
++
++fn two_page_session() -> Session {
++    let mut s = Session::new(wordcraft_doc::Document::new());
++    for i in 0..120 {
++        s.run("text.insert", &json!({"text": format!("Paragraph {i} with enough words to fill a line.")})).unwrap();
++        s.run("text.newParagraph", &json!({})).unwrap();
++    }
++    s
++}
++
++#[test]
++fn unchanged_pages_keep_their_content_key() {
++    let mut s = two_page_session();
++    let before: Vec<u64> = s.layout().pages.iter().map(|p| p.content_key()).collect();
++    assert!(before.len() >= 2, "need two pages, got {}", before.len());
++    // Typing at the end changes only the last page.
++    s.run("text.insert", &json!({"text": "more"})).unwrap();
++    let after: Vec<u64> = s.layout().pages.iter().map(|p| p.content_key()).collect();
++    assert_eq!(before.first(), after.first(), "first page untouched");
++    assert_ne!(before.last(), after.last(), "last page changed");
++}
++
++#[test]
++fn view_key_and_render_options_follow_the_view() {
++    let mut s = two_page_session();
++    let k0 = s.page_view_key(false, None);
++    assert!(!s.page_render_options(false).display.marks);
++    s.view.marks = true;
++    assert!(s.page_render_options(false).display.marks);
++    let k1 = s.page_view_key(false, None);
++    assert_ne!(k0, k1);
++    s.view.dark_mode = true;
++    assert!(s.dark_page());
++    assert!(s.page_render_options(false).dark);
++    assert_ne!(k1, s.page_view_key(false, None));
++    assert!(!s.page_render_options(true).display.dim_header);
++}
+diff --git a/crates/fonts/src/fontdb/names.rs b/crates/fonts/src/fontdb/names.rs
+index 3d097d87..6b395b03 100644
+--- a/crates/fonts/src/fontdb/names.rs
++++ b/crates/fonts/src/fontdb/names.rs
+@@ -293,6 +293,9 @@ pub fn system_font_dirs() -> Vec<std::path::PathBuf> {
+         if let Some(l) = std::env::var_os("LOCALAPPDATA") {
+             dirs.push(std::path::PathBuf::from(l).join("Microsoft\\Windows\\Fonts"));
+         }
++    } else if cfg!(target_os = "android") {
++        // Android's own fonts (Roboto, Noto, Noto CJK, emoji); devices add vendor fonts in /product.
++        dirs.extend(["/system/fonts", "/product/fonts"].map(Into::into));
+     } else {
+         dirs.extend(["/usr/share/fonts", "/usr/local/share/fonts"].map(Into::into));
+         if let Some(h) = &home {
+diff --git a/crates/layout/src/lib.rs b/crates/layout/src/lib.rs
+index 6178d9ce..6051f24e 100644
+--- a/crates/layout/src/lib.rs
++++ b/crates/layout/src/lib.rs
+@@ -325,6 +325,40 @@ pub struct Page {
+     pub float_tables: Vec<Path>,
+ }
+ 
++impl Page {
++    /// Fingerprint of the page's laid-out content, for caching its raster. A layout never changes
++    /// once made, and a paragraph an edit didn't touch keeps its `Arc` across layouts, so a page
++    /// the edit didn't reach keeps its key. Front ends add the view and the raster scale.
++    pub fn content_key(&self) -> u64 {
++        let mut h = std::collections::hash_map::DefaultHasher::new();
++        (self.w.to_bits(), self.h.to_bits()).hash(&mut h);
++        for list in [&self.items, &self.header, &self.footer] {
++            list.len().hash(&mut h);
++            for it in list.iter() {
++                match it {
++                    Placed::Lines { para, l0, l1, x, y, turn, .. } => {
++                        (Arc::as_ptr(para) as usize, l0, l1, x.to_bits(), y.to_bits(), turn).hash(&mut h);
++                    }
++                    Placed::Fill { rect, color } => format!("{rect:?}{color:?}").hash(&mut h),
++                    Placed::Rule { x0, y0, x1, y1, border } => format!("{x0}{y0}{x1}{y1}{border:?}").hash(&mut h),
++                    Placed::Image { rect, media, crop, spin, fx, .. } => format!("{rect:?}{media}{crop:?}{spin:?}{fx:?}").hash(&mut h),
++                    Placed::Shape { rect, kind, fill, stroke, stroke_width, effects, freeform, spin, extra, .. } => {
++                        format!("{rect:?}{kind:?}{fill:?}{stroke:?}{stroke_width}{effects:?}{spin:?}{extra:?}").hash(&mut h);
++                        freeform.as_ref().map(|f| Arc::as_ptr(f) as usize).hash(&mut h);
++                    }
++                    Placed::Graphic { rect, graphic, spin, .. } => {
++                        (Arc::as_ptr(graphic) as usize, rect.x.to_bits(), rect.y.to_bits(), rect.w.to_bits(), rect.h.to_bits()).hash(&mut h);
++                        format!("{spin:?}").hash(&mut h)
++                    }
++                    Placed::Clip { rect, spin, items } => format!("{rect:?}{spin:?}{items:?}").hash(&mut h),
++                    Placed::Cell { .. } | Placed::Object { .. } => {}
++                }
++            }
++        }
++        h.finish()
++    }
++}
++
+ /// The whole layout.
+ #[derive(Clone, Debug, Default)]
+ pub struct DocLayout {
+diff --git a/xtask/src/layers.rs b/xtask/src/layers.rs
+index 31b694ee..bea83046 100644
+--- a/xtask/src/layers.rs
++++ b/xtask/src/layers.rs
+@@ -52,6 +52,7 @@ pub const TABLE: &[(&str, Class)] = &[
+     ("wordcraft", Class::Exempt),
+     ("cli", Class::Exempt),
+     ("web", Class::Exempt),
++    ("android", Class::Exempt),
+     ("xtask", Class::Exempt),
+ ];
+ 
