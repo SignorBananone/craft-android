@@ -59,6 +59,15 @@ All ports are MIT or Apache-2.0, like the apps.
   page render key and options, Android system fonts), about 330 lines, from the same port.
 - `gridcraft/android.patch`, `deckcraft/android.patch`: Murdock011's ports as one patch over the
   upstream v0.19.1 release, plus release signing and the upstream version in the Gradle app.
+  GridCraft's patch also has touch fixes made here, with tests in
+  `crates/ui-egui/tests/it/phone_touch_editing.rs`:
+  - a finger dragged from the line between two column or row headings resizes the column or row
+    (the sheet used to pan);
+  - *Fill* in the long-press bar turns the selection's corner handle into a fill handle: drag it to
+    copy a formula or continue a series;
+  - while a formula is being written, a drag over the cells picks the range (`A1:A3`);
+  - a successful save shows a short message instead of a box to close;
+  - the long-press bar shows as many actions as fit on the screen.
 - `<app>/build.sh`: applies the app's changes to an upstream checkout and builds the signed APK.
 
 GridCraft has its own translations: pick the language in *File › Options › General › Interface
