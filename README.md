@@ -61,8 +61,11 @@ All ports are MIT or Apache-2.0, like the apps.
   upstream v0.19.1 release, plus release signing and the upstream version in the Gradle app.
 - `<app>/build.sh`: applies the app's changes to an upstream checkout and builds the signed APK.
 
-GridCraft's interface has its own Italian and other translations and follows the system language.
-DeckCraft has no interface translations upstream yet, so it is in English.
+GridCraft has its own translations: pick the language in *File › Options › General › Interface
+language*. DeckCraft has no interface translations upstream yet, so it is in English. Both choose
+their touch layout when the shorter side of the window is under 600 points: on a large, dense
+tablet raise the interface size (GridCraft *View › Interface size* 175%, DeckCraft *Options ›
+Interface size* 1.75) to get it.
 
 ## How it works
 
