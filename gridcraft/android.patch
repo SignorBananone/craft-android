@@ -4206,7 +4206,7 @@ index 96fbdcfc..e916fd75 100644
      NAMES
          .get_or_init(|| gridcraft_engine::cmd::formulas::function_list().iter().filter_map(|f| f["name"].as_str().map(str::to_string)).collect())
 diff --git a/crates/ui-egui/src/grid.rs b/crates/ui-egui/src/grid.rs
-index 1a5d7162..2162fff6 100644
+index 1a5d7162..d690149c 100644
 --- a/crates/ui-egui/src/grid.rs
 +++ b/crates/ui-egui/src/grid.rs
 @@ -45,12 +45,14 @@ pub use editor::validation_arrow;
@@ -4224,7 +4224,35 @@ index 1a5d7162..2162fff6 100644
  #[cfg(test)]
  use tables::filter_table_range;
  pub use tables::{TableHeading, filter_button_rect, heading_table, table_headings};
-@@ -324,10 +326,46 @@ pub struct GridState {
+@@ -60,6 +62,27 @@ pub const COL_HEADER_H: f32 = 21.0;
+ /// which matches desktop spreadsheet density (a default 20 px row is 16 pt tall).
+ pub const DISPLAY_SCALE: f32 = 0.8;
+ 
++/// The phone layout draws the sheet this much bigger than the desktop at the same zoom, for cells a
++/// finger hits; the sheet's own zoom (saved in the file) doesn't change.
++pub const PHONE_CELL_SCALE: f32 = 1.25;
++
++thread_local! {
++    /// [`PHONE_CELL_SCALE`] while the phone layout is on, else 1. Set by [`show`] each frame (see
++    /// [`set_cell_scale`]) for the geometry built anywhere on the UI thread (`Geo`, scrolling, pinch,
++    /// page view).
++    static CELL_SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
++}
++
++/// How much bigger than the desktop the sheet is drawn now (see [`PHONE_CELL_SCALE`]).
++pub(crate) fn cell_scale() -> f32 {
++    CELL_SCALE.get()
++}
++
++/// Draws the sheet at the phone's size when `phone`, else at the desktop's.
++fn set_cell_scale(phone: bool) {
++    CELL_SCALE.set(if phone { PHONE_CELL_SCALE } else { 1.0 });
++}
++
+ /// The zoom percentages a Ctrl+wheel notch steps between: four per doubling (about 20% apart),
+ /// so 25, 50, 100, 200 and 400 are on it. Excel steps 15 points a notch instead; the status bar's
+ /// Zoom In / Zoom Out buttons keep their 10% steps.
+@@ -324,10 +347,46 @@ pub struct GridState {
      pub wheel_zoom: Option<WheelZoom>,
      /// A one-finger touch drag in progress: it pans the sheet instead of selecting.
      pub touch_pan: bool,
@@ -4253,7 +4281,7 @@ index 1a5d7162..2162fff6 100644
 +
 +/// Points per sheet unit at `zoom` percent, as `show` draws the sheet.
 +fn sheet_scale(zoom: f32) -> f32 {
-+    zoom / 100.0 * DISPLAY_SCALE
++    zoom / 100.0 * DISPLAY_SCALE * cell_scale()
 +}
 +
 +/// The sheet point (in sheet units) under `anchor`, a point in points from the cells' top-left,
@@ -4397,9 +4425,18 @@ index 72b7cc7b..1261c3ec 100644
          _ => Color32::WHITE,
      };
 diff --git a/crates/ui-egui/src/grid/geo.rs b/crates/ui-egui/src/grid/geo.rs
-index 7786f404..85fe6baf 100644
+index 7786f404..7b88b15d 100644
 --- a/crates/ui-egui/src/grid/geo.rs
 +++ b/crates/ui-egui/src/grid/geo.rs
+@@ -65,7 +65,7 @@ impl Geo {
+     }
+     /// [`Geo::new`] with the sheet's `lines` already built (`SheetLines::of(sh)`).
+     pub fn with_lines(sh: &Sheet, rect: Rect, scroll: egui::Vec2, lines: &SheetLines) -> Geo {
+-        let zoom = (sh.zoom as f32 / 100.0).clamp(0.1, 4.0);
++        let zoom = (sh.zoom as f32 / 100.0).clamp(0.1, 4.0) * super::cell_scale();
+         let z = zoom * DISPLAY_SCALE;
+         let header_h = if sh.show_headings { (COL_HEADER_H * zoom.max(0.75)).round() } else { 0.0 };
+         let ri = lines.ri.clone();
 @@ -120,6 +120,14 @@ impl Geo {
      pub fn head_top(&self) -> f32 {
          self.cells.top() - self.header_h
@@ -4415,6 +4452,15 @@ index 7786f404..85fe6baf 100644
      /// Page Layout view geometry: `rect` excludes the rulers; cells are drawn at the print scale
      /// on pages laid out by `grid`; frozen panes don't apply (as in Excel).
      pub fn paged(sh: &Sheet, rect: Rect, scroll: egui::Vec2, grid: Arc<gridcraft_engine::paper::PageGrid>) -> Geo {
+@@ -128,7 +136,7 @@ impl Geo {
+     /// [`Geo::paged`] with the sheet's `lines` already built.
+     pub fn paged_with_lines(sh: &Sheet, rect: Rect, scroll: egui::Vec2, grid: Arc<gridcraft_engine::paper::PageGrid>, lines: &SheetLines) -> Geo {
+         let mut g = Geo::with_lines(sh, rect, scroll, lines);
+-        let zoom = (sh.zoom as f32 / 100.0).clamp(0.1, 4.0);
++        let zoom = (sh.zoom as f32 / 100.0).clamp(0.1, 4.0) * super::cell_scale();
+         g.z = zoom * DISPLAY_SCALE * grid.scale.clamp(0.1, 4.0);
+         (g.fr, g.fc, g.frozen_w, g.frozen_h) = (0, 0, 0.0, 0.0);
+         g.paper = Some(grid);
 diff --git a/crates/ui-egui/src/grid/interact.rs b/crates/ui-egui/src/grid/interact.rs
 index 2f6007c3..3232bd3e 100644
 --- a/crates/ui-egui/src/grid/interact.rs
@@ -5055,7 +5101,7 @@ index dedead69..72430245 100644
              }
          }
 diff --git a/crates/ui-egui/src/grid/show.rs b/crates/ui-egui/src/grid/show.rs
-index 34b76c98..a9ce0b67 100644
+index 34b76c98..13748390 100644
 --- a/crates/ui-egui/src/grid/show.rs
 +++ b/crates/ui-egui/src/grid/show.rs
 @@ -1,19 +1,110 @@
@@ -5175,7 +5221,12 @@ index 34b76c98..a9ce0b67 100644
  
  /// The line positions and outlines of sheet `si`: the ones built for it before while it is the
  /// same sheet, else built now and kept (see `GridState::lines`).
-@@ -47,13 +138,10 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
+@@ -43,17 +134,15 @@ fn kept_cf(app: &mut SheetApp, wb: &Workbook, si: usize) -> CfCache {
+ }
+ 
+ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
++    super::set_cell_scale(crate::phone::active(ui.ctx()));
+     let t = Tokens::get(ui.ctx());
      let available = ui.available_rect_before_wrap();
      // A right-to-left sheet has its vertical scrollbar on the left.
      let rtl = app.session.active().and_then(|d| d.wb.active()).is_some_and(|s| s.right_to_left);
@@ -5193,7 +5244,7 @@ index 34b76c98..a9ce0b67 100644
      app.grid.rect = Some(rect);
      let Some(d) = app.session.active() else { return };
      let wb: Arc<Workbook> = d.wb.clone();
-@@ -84,7 +172,9 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
+@@ -84,7 +173,9 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
      };
      // Scrolling.
      let (scroll_delta, zoom_delta, modifiers, now) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.modifiers, i.time));
@@ -5204,7 +5255,16 @@ index 34b76c98..a9ce0b67 100644
          if zoom_delta != 1.0 {
              // egui's zoom factor is e^(speed × points); one notch is `line_scroll_speed` points.
              let notch = ui.ctx().options(|o| o.input_options.scroll_zoom_speed * o.input_options.line_scroll_speed);
-@@ -129,8 +219,9 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
+@@ -115,7 +206,7 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
+             }
+             app.grid.wheel_zoom = Some(zooming);
+         } else if scroll_delta != egui::Vec2::ZERO {
+-            let z = if paper { make_geo(app, view.scroll).z } else { sh.zoom as f32 / 100.0 * DISPLAY_SCALE };
++            let z = if paper { make_geo(app, view.scroll).z } else { super::sheet_scale(sh.zoom as f32) };
+             let mut d = scroll_delta;
+             // A horizontal swipe moves the content the way the fingers go, which is towards
+             // higher columns on a mirrored sheet.
+@@ -129,12 +220,13 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
          }
      }
      // A one-finger touch drag pans the sheet, the content following the finger; it doesn't select.
@@ -5216,7 +5276,12 @@ index 34b76c98..a9ce0b67 100644
          app.grid.touch_pan = true;
      }
      if app.grid.touch_pan && resp.dragged() && ui.input(|i| i.multi_touch().is_none()) {
-@@ -171,7 +262,7 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
+-        let z = if paper { make_geo(app, view.scroll).z } else { sh.zoom as f32 / 100.0 * DISPLAY_SCALE };
++        let z = if paper { make_geo(app, view.scroll).z } else { super::sheet_scale(sh.zoom as f32) };
+         let mut d = resp.drag_delta();
+         if sh.right_to_left {
+             d.x = -d.x;
+@@ -171,7 +263,7 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
      let outline = selection_outline(app, ui, &geo, sh, &sel, place, now);
      app.grid.geo = Some(geo.clone());
      let painter = ui.painter_at(rect);
@@ -5225,7 +5290,7 @@ index 34b76c98..a9ce0b67 100644
      // Everything up to the headers is painted in logical (left-to-right) coordinates.
      let mirror_from = painter.add(egui::Shape::Noop);
      // A rule over a whole column scans it for its statistics: done once per change of the sheet,
-@@ -236,7 +327,7 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
+@@ -236,7 +328,7 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
      if geo.paper.is_some() {
          crate::paper_view::paint_rulers(app, &painter, rect, &geo, &t);
      }
@@ -5234,7 +5299,7 @@ index 34b76c98..a9ce0b67 100644
      let track_x = vertical_scroll_track(available, rect, rtl);
      // The track starts below the column headings and frozen rows; the bar's column beside them
      // takes its colour too instead of showing a light square in dark mode.
-@@ -359,7 +450,13 @@ impl<F: Fn(&mut SheetApp, egui::Vec2) -> Geo> ActiveCellVisibility<'_, F> {
+@@ -359,7 +451,13 @@ impl<F: Fn(&mut SheetApp, egui::Vec2) -> Geo> ActiveCellVisibility<'_, F> {
      }
  }
  
@@ -5249,7 +5314,7 @@ index 34b76c98..a9ce0b67 100644
      let previous_popups = (app.grid.filter_menu, app.grid.list_picker, app.grid.header_menu, app.grid.fill_menu);
      // A pan the grid never saw end (it was hidden mid-drag) must not swallow the next press.
      if app.grid.touch_pan && !resp.dragged() && !resp.drag_stopped() {
-@@ -370,7 +467,7 @@ fn show_grid_interactions(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Re
+@@ -370,7 +468,7 @@ fn show_grid_interactions(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Re
          if !resp.dragged() {
              app.grid.touch_pan = false;
          }
@@ -5258,7 +5323,7 @@ index 34b76c98..a9ce0b67 100644
          crate::paper_view::interact(app, ui, resp, geo, sh, wb);
          interact(app, ui, resp, geo, sh, wb);
      }
-@@ -706,6 +803,8 @@ pub(crate) struct OverlayInput<'a> {
+@@ -706,6 +804,8 @@ pub(crate) struct OverlayInput<'a> {
  
  pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
      let OverlayInput { app, ui, painter: p, geo, workbook: wb, sheet_index: si, sheet: sh, selection: sel } = input;
@@ -5267,7 +5332,7 @@ index 34b76c98..a9ce0b67 100644
      // Validation dropdown arrow for the active cell.
      if app.editor.is_none()
          && let Some(r) = validation_arrow(sh, geo, sel.active)
-@@ -717,6 +816,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
+@@ -717,6 +817,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
      }
      // Input message of the active cell's validation, hidden while its list is open: it would cover the items.
      if app.editor.is_none()
@@ -5275,7 +5340,7 @@ index 34b76c98..a9ce0b67 100644
          && app.grid.list_picker != Some(sel.active)
          && let Some(dv) = sh.validations.iter().find(|d| d.ranges.iter().any(|r| r.contains(sel.active)))
          && dv.show_input
-@@ -743,7 +843,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
+@@ -743,7 +844,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
      let all_notes = app.session.show_all_notes;
      for (c, cm) in &sh.comments {
          let show = cm.visible || (all_notes && !cm.threaded) || hover == Some(*c);
@@ -5284,7 +5349,7 @@ index 34b76c98..a9ce0b67 100644
              continue;
          }
          let r = geo.cell_rect(sh, *c);
-@@ -771,6 +871,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
+@@ -771,6 +872,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
      // Hyperlink tooltip.
      if let Some(h) = hover.and_then(|c| sh.hyperlinks.get(&c))
          && app.editor.is_none()
@@ -5736,6 +5801,19 @@ index 9a45cca4..a93639b5 100644
      }
  
      #[test]
+diff --git a/crates/ui-egui/src/paper_view.rs b/crates/ui-egui/src/paper_view.rs
+index 9db376fb..eb409844 100644
+--- a/crates/ui-egui/src/paper_view.rs
++++ b/crates/ui-egui/src/paper_view.rs
+@@ -85,7 +85,7 @@ pub fn grid_for(app: &mut SheetApp, wb: &Workbook, si: usize, sh: &Sheet, view:
+         Some(g) => g,
+         None => Arc::new(PageGrid::build(wb, si, 0, 0)?),
+     };
+-    let z = ((sh.zoom as f32 / 100.0).clamp(0.1, 4.0) * DISPLAY_SCALE * base.scale.clamp(0.1, 4.0)).max(0.001);
++    let z = ((sh.zoom as f32 / 100.0).clamp(0.1, 4.0) * grid::cell_scale() * DISPLAY_SCALE * base.scale.clamp(0.1, 4.0)).max(0.001);
+     let (x1, y1) = (scroll.x as f64 + (view.x / z) as f64, scroll.y as f64 + (view.y / z) as f64);
+     let (need_r, need_c) = paper::need_for(sh, x1, y1);
+     let g = if base.covers(need_r, need_c) {
 diff --git a/crates/ui-egui/src/phone.rs b/crates/ui-egui/src/phone.rs
 new file mode 100644
 index 00000000..3eead762
@@ -10596,10 +10674,10 @@ index 00000000..28243e83
 +}
 diff --git a/crates/ui-egui/tests/it/phone_pinch.rs b/crates/ui-egui/tests/it/phone_pinch.rs
 new file mode 100644
-index 00000000..6aa858a8
+index 00000000..c5bbe341
 --- /dev/null
 +++ b/crates/ui-egui/tests/it/phone_pinch.rs
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,118 @@
 +//! The phone's two-finger pinch: the sheet zooms about the point between the fingers, nothing
 +//! selects while the fingers are down, and two taps that do not move still tap.
 +
@@ -10607,6 +10685,7 @@ index 00000000..6aa858a8
 +use gridcraft_engine::Session;
 +use gridcraft_engine::core::CellRef;
 +use gridcraft_ui_egui::SheetApp;
++use gridcraft_ui_egui::grid::{DISPLAY_SCALE, PHONE_CELL_SCALE};
 +
 +type Harness = egui_kittest::Harness<'static, SheetApp>;
 +
@@ -10663,7 +10742,9 @@ index 00000000..6aa858a8
 +    let centre = cells.center();
 +    let (a, b) = (centre - egui::vec2(60.0, 0.0), centre + egui::vec2(60.0, 0.0));
 +    // The sheet point under the fingers' centre before the pinch.
-+    let before = h.state().view().scroll + (centre - cells.min) / 0.8;
++    // Sheet units are drawn at DISPLAY_SCALE points per unit at 100%, PHONE_CELL_SCALE times bigger on the phone.
++    let unit = DISPLAY_SCALE * PHONE_CELL_SCALE;
++    let before = h.state().view().scroll + (centre - cells.min) / unit;
 +
 +    touch(&mut h, 0, TouchPhase::Start, a);
 +    touch(&mut h, 1, TouchPhase::Start, b);
@@ -10682,8 +10763,7 @@ index 00000000..6aa858a8
 +    assert!((198..=202).contains(&zoom(&h)), "two fingers twice as far apart zoom to 200%: {}", zoom(&h));
 +    let cells = h.state().grid.cells_rect.unwrap();
 +    let scroll = h.state().view().scroll;
-+    // Sheet units are drawn at DISPLAY_SCALE (0.8) points per unit at 100%.
-+    let after = scroll + (centre - cells.min) / (f32::from(zoom(&h)) / 100.0 * 0.8);
++    let after = scroll + (centre - cells.min) / (f32::from(zoom(&h)) / 100.0 * unit);
 +    assert!((after - before).length() < 2.0, "the sheet point under the fingers stays put: {before:?} vs {after:?}");
 +    assert!(selection_untouched(&h), "a pinch selects nothing");
 +}
@@ -11357,10 +11437,10 @@ index 00000000..4aeb3b21
 +}
 diff --git a/crates/ui-egui/tests/it/phone_touch_editing.rs b/crates/ui-egui/tests/it/phone_touch_editing.rs
 new file mode 100644
-index 00000000..0bcf6300
+index 00000000..800f1cee
 --- /dev/null
 +++ b/crates/ui-egui/tests/it/phone_touch_editing.rs
-@@ -0,0 +1,305 @@
+@@ -0,0 +1,316 @@
 +//! Editing with one finger on the phone: a drag from the edge of a selected column's or row's heading
 +//! resizes it, a drag over the cells while a formula is written points at a range, and the action
 +//! bar's Fill turns the selection's bottom-right handle into a fill handle. None of them pans the grid,
@@ -11665,6 +11745,17 @@ index 00000000..0bcf6300
 +    drag(&mut h, from, to);
 +    assert_eq!(value(&h, "B5"), Value::Empty, "a second drag fills nothing");
 +    assert_eq!(h.state().session.active().unwrap().selection.current().a1(), "A1:B5", "it extends the selection");
++}
++
++#[test]
++fn the_phone_draws_cells_bigger_than_the_desktop_without_changing_the_sheet() {
++    let width = |size| {
++        let h = harness_sized(|_| {}, size);
++        assert_eq!(h.state().session.active().unwrap().wb.active().unwrap().zoom, 100, "the sheet's zoom is untouched");
++        cell_rect(&h, "A1").width()
++    };
++    let (phone, desktop) = (width(egui::vec2(412.0, 915.0)), width(egui::vec2(1280.0, 800.0)));
++    assert!((phone / desktop - gridcraft_ui_egui::grid::PHONE_CELL_SCALE).abs() < 0.01, "phone {phone} vs desktop {desktop}");
 +}
 diff --git a/crates/ui-egui/tests/it/phone_touch_targets.rs b/crates/ui-egui/tests/it/phone_touch_targets.rs
 new file mode 100644

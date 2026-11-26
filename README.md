@@ -67,7 +67,9 @@ All ports are MIT or Apache-2.0, like the apps.
     copy a formula or continue a series;
   - while a formula is being written, a drag over the cells picks the range (`A1:A3`);
   - a successful save shows a short message instead of a box to close;
-  - the long-press bar shows as many actions as fit on the screen.
+  - the long-press bar shows as many actions as fit on the screen;
+  - the touch layout draws cells 25% bigger than the desktop at the same zoom (the zoom saved in
+    the file does not change).
 - `<app>/build.sh`: applies the app's changes to an upstream checkout and builds the signed APK.
 
 GridCraft has its own translations: pick the language in *File › Options › General › Interface
