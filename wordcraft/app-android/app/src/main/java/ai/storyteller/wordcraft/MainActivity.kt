@@ -14,12 +14,14 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.DropdownMenu
@@ -38,10 +40,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -95,13 +99,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Recreated on a language change (configChanges has no `locale`), so this follows the device.
+        I18n.load(assets, resources.configuration.locales[0])
         dark = settings.getBoolean("dark", resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES)
         applyBars()
         // Collect before init: events wait in the engine's channel, but start the collector first anyway.
         lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
             engine.events.collect {
                 when (it) {
-                    is EngineEvent.Error -> Toast.makeText(this@MainActivity, it.message, Toast.LENGTH_SHORT).show()
+                    is EngineEvent.Error -> toast(it.message)
                     is EngineEvent.Clipboard -> putOnClipboard(it)
                     is EngineEvent.UiRequest -> onUiRequest(it.request)
                 }
@@ -186,10 +192,11 @@ class MainActivity : ComponentActivity() {
         var file by remember { mutableStateOf(false) }
         var recentList by remember { mutableStateOf(false) }
         @Composable fun Item(text: String, closes: Boolean = true, run: () -> Unit) =
-            DropdownMenuItem(text = { Text(text) }, onClick = { if (closes) file = false; run() })
+            DropdownMenuItem(text = { Text(tr(text), fontSize = 18.sp) }, onClick = { if (closes) file = false; run() }, modifier = Modifier.heightIn(min = 56.dp))
         Box {
-            Box(Modifier.height(48.dp).clickable { recentList = false; file = true }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-                Text("File", fontSize = 16.sp, color = MaterialTheme.colorScheme.primary)
+            // Inverted while its menu is open, like the open ribbon tab.
+            Box(Modifier.height(56.dp).background(if (file) MaterialTheme.colorScheme.onSurface else Color.Transparent).clickable { recentList = false; file = true }.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
+                Text(tr("File"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = if (file) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface)
             }
             DropdownMenu(expanded = file, onDismissRequest = { file = false }) {
                 if (recentList) {
@@ -204,8 +211,8 @@ class MainActivity : ComponentActivity() {
                     Item("Export PDF…") { launchFlow { exportPdf() } }
                     Item("Share…") { launchFlow { share() } }
                     DropdownMenuItem(
-                        text = { Text("Dark mode") }, trailingIcon = { Switch(checked = dark, onCheckedChange = null) },
-                        modifier = Modifier.semantics(mergeDescendants = true) { role = Role.Switch; stateDescription = if (dark) "On" else "Off" },
+                        text = { Text(tr("Dark mode"), fontSize = 18.sp) }, trailingIcon = { Switch(checked = dark, onCheckedChange = null) },
+                        modifier = Modifier.heightIn(min = 56.dp).semantics(mergeDescendants = true) { role = Role.Switch; stateDescription = if (dark) "On" else "Off" },
                         onClick = { file = false; chooseDark(!dark) },
                     )
                     Item("Close") { launchFlow { newDocument() } }
@@ -220,16 +227,19 @@ class MainActivity : ComponentActivity() {
     private suspend fun ask(title: String, text: String, yes: String, no: String? = null, cancel: String? = null): Int = suspendCancellableCoroutine { c ->
         // The activity theme is always light; the dialog follows the Dark mode setting instead.
         val theme = if (dark) android.R.style.Theme_Material_Dialog_Alert else android.R.style.Theme_Material_Light_Dialog_Alert
-        val b = AlertDialog.Builder(this, theme).setTitle(title).setMessage(text).setOnCancelListener { if (c.isActive) c.resume(CANCEL) }
-            .setPositiveButton(yes) { _, _ -> if (c.isActive) c.resume(YES) }
-        no?.let { b.setNegativeButton(it) { _, _ -> if (c.isActive) c.resume(NO) } }
-        cancel?.let { b.setNeutralButton(it) { _, _ -> if (c.isActive) c.resume(CANCEL) } }
+        val b = AlertDialog.Builder(this, theme).setTitle(tr(title)).setMessage(tr(text)).setOnCancelListener { if (c.isActive) c.resume(CANCEL) }
+            .setPositiveButton(tr(yes)) { _, _ -> if (c.isActive) c.resume(YES) }
+        no?.let { b.setNegativeButton(tr(it)) { _, _ -> if (c.isActive) c.resume(NO) } }
+        cancel?.let { b.setNeutralButton(tr(it)) { _, _ -> if (c.isActive) c.resume(CANCEL) } }
         val d = b.create()
         c.invokeOnCancellation { d.dismiss() }
         d.show()
     }
 
     private suspend fun message(title: String, text: String) { ask(title, text, "OK") }
+
+    /** A short message in the device's language when the catalogs have it. */
+    private fun toast(text: String) = Toast.makeText(this, tr(text), Toast.LENGTH_SHORT).show()
 
     // ---- flows ------------------------------------------------------------------------------------
 
@@ -374,14 +384,14 @@ class MainActivity : ComponentActivity() {
             return failed("save", name, it)
         }
         if (extensionOf(format) !in KEEPS_EVERYTHING) {
-            Toast.makeText(this, "Saved a copy", Toast.LENGTH_SHORT).show()
+            toast("Saved a copy")
             return true
         }
         val marked = engine.markSavedIf(format, saved.rev)
         engine.view.value?.let { current = it.docId to uri }
         persist(uri) // a Save As target is in Recent: keep it readable after the process dies
         addRecent(uri, name)
-        Toast.makeText(this, if (marked) "Saved" else "Saved, but the document changed meanwhile", Toast.LENGTH_SHORT).show()
+        toast(if (marked) "Saved" else "Saved, but the document changed meanwhile")
         return true
     }
 
@@ -397,7 +407,7 @@ class MainActivity : ComponentActivity() {
         val shown = nameOf(uri)
         val saved = bytesOf(name).getOrElse { failed("export", shown, it); return }
         withContext(Dispatchers.IO) { writeUri(this@MainActivity, uri, saved.bytes, Engine.Saved.START) }.onFailure { failed("export", shown, it); return }
-        Toast.makeText(this, "Exported", Toast.LENGTH_SHORT).show()
+        toast("Exported")
     }
 
     private suspend fun share() {
@@ -420,7 +430,7 @@ class MainActivity : ComponentActivity() {
         val r = engine.callAwait("recovery.tick", report = false)
         // A failing recovery (disk full) repeats on every tick: show each different message once.
         val error = r?.takeIf { !it.isNull("error") }?.optString("error").orEmpty()
-        if (error.isNotEmpty() && error != tickError) Toast.makeText(this, error, Toast.LENGTH_SHORT).show()
+        if (error.isNotEmpty() && error != tickError) toast(error)
         tickError = error
         val busy = r?.optBoolean("busy") == true
         if (tickBusy && !busy) engine.callAwait("view")
@@ -468,7 +478,7 @@ class MainActivity : ComponentActivity() {
             r.optString("open") == "saveAs" -> launchFlow { saveAs() }
             r.optString("open") == "exportPdf" -> launchFlow { exportPdf() }
             r.optString("open") == "openFile" -> launchFlow { openPicked() }
-            else -> Toast.makeText(this, "${lastCommandLabel.ifEmpty { "That command" }} isn't on the tablet yet", Toast.LENGTH_SHORT).show()
+            else -> toast("${lastCommandLabel.ifEmpty { "That command" }} isn't on the tablet yet")
         }
     }
 

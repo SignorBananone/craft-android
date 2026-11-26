@@ -1,63 +1,67 @@
 # craft-android
 
-> **Build non ufficiali, per uso personale.** Questo repository non è affiliato a storytold né agli
-> autori dei port citati sotto. Il porting e l'adattamento ad Android sono stati fatti con l'aiuto di
-> un modello linguistico (LLM, Claude di Anthropic): il codice può contenere errori. Il software è
-> fornito "così com'è", senza garanzie di alcun tipo; non mi assumo alcuna responsabilità per
-> malfunzionamenti, perdita di dati o altri danni derivanti dal suo uso. Chi lo usa lo fa a proprio
-> rischio. Le segnalazioni (Issues) sono disattivate e non c'è alcun impegno di manutenzione.
->
-> *Unofficial builds for personal use only, not affiliated with storytold or the port authors listed
-> below. The Android port was adapted with the help of a large language model (Claude by Anthropic)
-> and may contain mistakes. Provided "as is", without warranty of any kind; I accept no liability for
-> malfunctions, data loss or any other damage. Use at your own risk. No support, no maintenance
-> commitment.*
+> [!WARNING]
+> **Unofficial builds for personal use only.** This repository is not affiliated with, endorsed or
+> supported by storytold or by the authors of the ports listed below. The Android port was adapted
+> with the help of a large language model (Claude, by Anthropic), so the code may contain mistakes.
+> The software is provided "as is", without warranty of any kind; I accept no liability for
+> malfunctions, data loss or any other damage arising from its use. Use it at your own risk. Issues
+> are disabled and there is no support or maintenance commitment.
 
-Build Android di [WordCraft](https://github.com/storytold/wordcraft), compilate dal codice
-ufficiale e firmate con una chiave mia. Il motore resta quello Rust originale; l'interfaccia Android
-è in Kotlin (Jetpack Compose) e lo usa tramite un ponte JNI.
+Personal Android builds of [WordCraft](https://github.com/storytold/wordcraft), compiled from the
+official source and signed with my own key. The engine is the original Rust one; the Android
+interface is Kotlin (Jetpack Compose) on top of it, through a JNI bridge.
 
-## Fonti
+## Sources
 
-- **WordCraft**: [storytold/wordcraft](https://github.com/storytold/wordcraft), di storytold
-  (MIT o Apache-2.0). Il motore, i formati e tutto ciò che non è nella cartella Android.
-- **Port Android di WordCraft**: [VenTheZone/wordcraft](https://github.com/VenTheZone/wordcraft),
-  cartella `apps/wordcraft-android` e aggiunte al motore, tag `android-v0.1.3`, commit `83d5c2a4`
-  (MIT o Apache-2.0).
+- **WordCraft** by storytold: [storytold/wordcraft](https://github.com/storytold/wordcraft) (MIT or
+  Apache-2.0). The engine, the file formats and everything outside the Android app.
+- **Interface translations** by the craft-i18n contributors:
+  [storytold/craft-i18n](https://github.com/storytold/craft-i18n) (MIT or Apache-2.0), at the
+  revision each WordCraft release pins.
+- **WordCraft Android port** by VenTheZone: [VenTheZone/wordcraft](https://github.com/VenTheZone/wordcraft),
+  `apps/wordcraft-android` and its engine additions, tag `android-v0.1.3`, commit `83d5c2a4`
+  (MIT or Apache-2.0).
 
-## Cosa c'è qui
+## What is here
 
-- `wordcraft/app-android/`: l'app Android (Kotlin) e il crate del ponte JNI (`src/`), dal port di
-  VenTheZone. Modifiche: versione presa dalla release ufficiale; pulsanti da 48 dp, icone da 28 dp
-  e testo da 16 sp per l'uso col dito; tolto `smoke.sh` (emulatore).
-- `wordcraft/engine.patch`: le aggiunte al motore che servono all'app (tasto penna, contatore delle
-  copie negli appunti, chiave e opzioni di disegno delle pagine, font di sistema Android), circa 330
-  righe, dallo stesso port.
+- `wordcraft/app-android/`: the Android app (Kotlin) and the JNI bridge crate (`src/`), from
+  VenTheZone's port. Changes made here:
+  - the version comes from the upstream release;
+  - e-ink friendly: 56 dp buttons and tabs, 32 dp icons, 18 sp text, larger menus, and active
+    buttons, the open tab and the open File menu drawn inverted (black on white shows on e-ink, a
+    pale tint does not);
+  - the interface follows the device language with craft-i18n's catalogs (`I18n.kt`), which the
+    build bundles for every language; text without a translation stays in English;
+  - a bridge test for Bold at a bare caret; `smoke.sh` (emulator) removed.
+- `wordcraft/engine.patch`: the engine additions the app needs (pen toggle, clipboard counter,
+  page render key and options, Android system fonts), about 330 lines, from the same port.
 
-## Come funziona
+## How it works
 
-Ogni lunedì (o a mano da *Actions › wordcraft-android › Run workflow*) il workflow
+Every Monday (or by hand from *Actions › wordcraft-android › Run workflow*),
 `.github/workflows/wordcraft.yml`:
 
-1. legge l'ultima release ufficiale di `storytold/wordcraft`; se è già stata compilata qui, si ferma;
-2. scarica il codice di quella release, ci copia `wordcraft/app-android` come
-   `apps/wordcraft-android` e applica `wordcraft/engine.patch`;
-3. esegue i test del ponte, compila l'APK arm64 firmato e lo pubblica come release
-   `wordcraft-vX.Y.Z`.
+1. reads the latest official `storytold/wordcraft` release and stops if it is already built here;
+2. checks out that release, copies `wordcraft/app-android` to `apps/wordcraft-android`, applies
+   `wordcraft/engine.patch` and bundles the craft-i18n catalogs the release pins;
+3. runs the bridge and app unit tests, builds the signed arm64 APK and publishes it as release
+   `wordcraft-vX.Y.Z` (a run with *publish* off keeps the APK as a workflow artifact instead).
 
-Se una release ufficiale rompe la patch, il workflow fallisce e la correzione va fatta a mano.
+If an upstream release breaks the patch, the run fails and has to be fixed by hand.
 
-## Installazione
+## Installing
 
-[Obtainium](https://github.com/ImranR98/Obtainium): aggiungere l'URL di questo repository e filtrare
-i titoli delle release con l'espressione regolare `^WordCraft`.
+With [Obtainium](https://github.com/ImranR98/Obtainium): add this repository's URL and filter release
+titles with the regular expression `^WordCraft`.
 
-## Firma
+## Signing
 
-Secret del repository: `ANDROID_KEYSTORE_B64` (keystore PKCS12 in base64, alias `craft`) e
-`ANDROID_KEYSTORE_PASSWORD`. La chiave non è nel repository.
+Repository secrets `ANDROID_KEYSTORE_B64` (PKCS12 keystore in base64, alias `craft`) and
+`ANDROID_KEYSTORE_PASSWORD`. The key is not in the repository.
 
-## Licenza
+## Licence
 
-MIT oppure Apache-2.0, a scelta, come WordCraft e il port di VenTheZone (`LICENSE-MIT`,
-`LICENSE-APACHE`).
+MIT or Apache-2.0, at your option, like WordCraft and VenTheZone's port (`LICENSE-MIT`,
+`LICENSE-APACHE`). Names and logos of WordCraft and storytold belong to their owners and are used
+here only to say where the code comes from.

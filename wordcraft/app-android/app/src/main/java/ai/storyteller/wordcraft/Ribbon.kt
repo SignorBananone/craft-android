@@ -76,6 +76,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -114,11 +115,11 @@ internal fun searchCommands(cmds: Collection<Cmd>, query: String, max: Int = 30)
 private fun parseCommands(reply: JSONObject?): Pair<Map<String, Cmd>, List<Entry>> {
     val cs = reply?.optJSONArray("commands")
     val cmds = (0 until (cs?.length() ?: 0)).mapNotNull { i ->
-        cs?.optJSONObject(i)?.let { Cmd(it.optString("id"), it.optString("label"), it.optBoolean("enabled", true), needsParams(it.optString("params"))) }
+        cs?.optJSONObject(i)?.let { Cmd(it.optString("id"), tr(it.optString("label")), it.optBoolean("enabled", true), needsParams(it.optString("params"))) }
     }.associateBy { it.id }
     val es = reply?.optJSONArray("catalog")
     val entries = (0 until (es?.length() ?: 0)).mapNotNull { i ->
-        es?.optJSONObject(i)?.let { Entry(it.optString("tab"), it.optString("group"), it.optString("label"), it.optString("id")) }
+        es?.optJSONObject(i)?.let { Entry(it.optString("tab"), it.optString("group"), tr(it.optString("label")), it.optString("id")) }
     }
     return cmds to entries
 }
@@ -158,14 +159,15 @@ fun Ribbon(engine: Engine, view: ViewState?, commands: JSONObject?, doc: Documen
     }
 
     Column(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant)) {
-        Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
             leading()
             Row(Modifier.weight(1f).fillMaxHeight().horizontalScroll(rememberScrollState())) {
                 for (t in listOf("Home") + tabs.keys) {
                     val on = t == shown
                     // Word: a second tap on the open tab folds the ribbon; another tab opens it.
-                    Box(Modifier.fillMaxHeight().clickable { if (on) collapsed = !collapsed else { tab = t; collapsed = false } }.padding(horizontal = 16.dp).semantics { selected = on }, contentAlignment = Alignment.Center) {
-                        Text(t, fontSize = 16.sp, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                    // The open tab is drawn inverted: e-ink shows no hue, only black and white.
+                    Box(Modifier.fillMaxHeight().background(if (on) MaterialTheme.colorScheme.onSurface else Color.Transparent).clickable { if (on) collapsed = !collapsed else { tab = t; collapsed = false } }.padding(horizontal = 18.dp).semantics { selected = on }, contentAlignment = Alignment.Center) {
+                        Text(tr(t), fontSize = 18.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, color = if (on) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface)
                     }
                 }
             }
@@ -197,14 +199,15 @@ private typealias Act = (String, JSONObject) -> Unit
 @Composable
 internal fun RibbonButton(onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, text: String? = null, desc: String = text.orEmpty(), checked: Boolean = false, enabled: Boolean = true) {
     val cs = MaterialTheme.colorScheme
-    val tint = if (enabled) cs.onSurface else cs.onSurface.copy(alpha = 0.38f)
+    // A checked button is inverted, so it shows on e-ink (a tinted background is lost in grey).
+    val tint = when { checked -> cs.surface; enabled -> cs.onSurface; else -> cs.onSurface.copy(alpha = 0.38f) }
     Box(
-        modifier.defaultMinSize(48.dp, 48.dp).clip(RoundedCornerShape(6.dp)).background(if (checked) cs.primaryContainer else Color.Transparent)
+        modifier.defaultMinSize(56.dp, 56.dp).clip(RoundedCornerShape(6.dp)).background(if (checked) cs.onSurface else Color.Transparent)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { selected = checked },
         contentAlignment = Alignment.Center,
     ) {
-        if (icon != null) Icon(icon, desc, Modifier.size(28.dp), tint)
-        if (text != null) Text(text, Modifier.padding(horizontal = 8.dp), color = tint, fontSize = 16.sp, maxLines = 1)
+        if (icon != null) Icon(icon, tr(desc), Modifier.size(32.dp), tint)
+        if (text != null) Text(tr(text), Modifier.padding(horizontal = 10.dp), color = tint, fontSize = 18.sp, maxLines = 1)
     }
 }
 
@@ -212,7 +215,7 @@ internal fun RibbonButton(onClick: () -> Unit, modifier: Modifier = Modifier, ic
 @Composable
 private fun Group(content: @Composable RowScope.() -> Unit) {
     Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically, content = content)
-    Box(Modifier.width(1.dp).height(40.dp).background(MaterialTheme.colorScheme.outlineVariant))
+    Box(Modifier.width(1.dp).height(48.dp).background(MaterialTheme.colorScheme.outlineVariant))
 }
 
 @Composable
@@ -249,8 +252,8 @@ private fun JSONObject.shown(key: String): String = when {
 private fun FontGroup(view: ViewState?, act: Act) {
     val f = view?.format ?: JSONObject()
     Group {
-        Picker(f.shown("font"), 150.dp, "Font", FONTS) { act("format.font", JSONObject().put("name", it)) }
-        Picker(f.shown("size"), 64.dp, "Font size", SIZES.map { it.toString() }) { act("format.size", JSONObject().put("size", it.toInt())) }
+        Picker(f.shown("font"), 190.dp, "Font", FONTS) { act("format.font", JSONObject().put("name", it)) }
+        Picker(f.shown("size"), 88.dp, "Font size", SIZES.map { it.toString() }) { act("format.size", JSONObject().put("size", it.toInt())) }
         RibbonButton({ act("format.bold", JSONObject()) }, icon = Icons.Filled.FormatBold, desc = "Bold", checked = f.optBoolean("bold"))
         RibbonButton({ act("format.italic", JSONObject()) }, icon = Icons.Filled.FormatItalic, desc = "Italic", checked = f.optBoolean("italic"))
         RibbonButton({ act("format.underline", JSONObject()) }, icon = Icons.Filled.FormatUnderlined, desc = "Underline", checked = f.optBoolean("underline"))
@@ -264,11 +267,11 @@ private fun FontGroup(view: ViewState?, act: Act) {
             DropdownMenu(open, { open = false }) {
                 Row(Modifier.padding(horizontal = 8.dp)) {
                     for ((hex, name) in SWATCHES) Box(
-                        Modifier.size(48.dp).clickable(role = Role.Button) { open = false; act("format.color", JSONObject().put("color", hex)) }.semantics { contentDescription = name },
+                        Modifier.size(48.dp).clickable(role = Role.Button) { open = false; act("format.color", JSONObject().put("color", hex)) }.semantics { contentDescription = tr(name) },
                         contentAlignment = Alignment.Center,
                     ) { Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0xFF000000L or hex.toLong(16)))) }
                 }
-                DropdownMenuItem({ Text("Automatic") }, { open = false; act("format.color", JSONObject().put("color", "auto")) })
+                DropdownMenuItem({ Text(tr("Automatic"), fontSize = 18.sp) }, { open = false; act("format.color", JSONObject().put("color", "auto")) })
             }
         }
         RibbonButton({ act("format.clear", JSONObject()) }, icon = Icons.Filled.FormatClear, desc = "Clear formatting")
@@ -305,18 +308,18 @@ private fun EditingGroup(cmds: Collection<Cmd>, doc: DocumentView?, refresh: sus
     val found = remember(cmds, query) { searchCommands(cmds, query) }
     Box {
         Row(
-            Modifier.width(220.dp).height(48.dp).border(BorderStroke(1.dp, MaterialTheme.colorScheme.outline), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp),
+            Modifier.width(260.dp).height(56.dp).border(BorderStroke(1.dp, MaterialTheme.colorScheme.outline), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Filled.Search, null, Modifier.size(20.dp))
+            Icon(Icons.Filled.Search, null, Modifier.size(24.dp))
             BasicTextField(
                 query, { query = it; open = true }, Modifier.padding(start = 8.dp).fillMaxWidth().onFocusChanged { if (it.isFocused) open = true }, singleLine = true,
-                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface),
-                decorationBox = { inner -> if (query.isEmpty()) Text("Search commands", color = Color.Gray, fontSize = 16.sp); inner() },
+                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurface),
+                decorationBox = { inner -> if (query.isEmpty()) Text(tr("Search commands"), color = Color.Gray, fontSize = 18.sp); inner() },
             )
         }
         DropdownMenu(found.isNotEmpty() && open, { open = false }, Modifier.heightIn(max = 360.dp), properties = PopupProperties(focusable = false)) {
-            for (c in found) DropdownMenuItem({ Text(c.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }, {
+            for (c in found) DropdownMenuItem({ Text(c.label, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }, {
                 query = ""; focus.clearFocus(); doc?.requestFocus()
                 act(c.id, JSONObject())
             }, enabled = c.enabled)
@@ -329,13 +332,15 @@ private fun Picker(value: String, width: Dp, desc: String, items: List<String>, 
     var open by remember { mutableStateOf(false) }
     Box(Modifier.padding(horizontal = 2.dp)) {
         Row(
-            Modifier.width(width).height(48.dp).clip(RoundedCornerShape(6.dp)).border(BorderStroke(1.dp, MaterialTheme.colorScheme.outline), RoundedCornerShape(6.dp))
+            Modifier.width(width).height(56.dp).clip(RoundedCornerShape(6.dp)).border(BorderStroke(1.dp, MaterialTheme.colorScheme.outline), RoundedCornerShape(6.dp))
                 .clickable(role = Role.DropdownList) { open = true }.padding(start = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(value, Modifier.weight(1f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Icon(Icons.Filled.ArrowDropDown, desc)
+            Text(value, Modifier.weight(1f), fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(Icons.Filled.ArrowDropDown, tr(desc))
         }
-        DropdownMenu(open, { open = false }) { for (item in items) DropdownMenuItem({ Text(item) }, { open = false; onPick(item) }) }
+        DropdownMenu(open, { open = false }) {
+            for (item in items) DropdownMenuItem({ Text(item, fontSize = 18.sp, fontWeight = if (item == value) FontWeight.Bold else FontWeight.Normal) }, { open = false; onPick(item) }, Modifier.heightIn(min = 56.dp))
+        }
     }
 }

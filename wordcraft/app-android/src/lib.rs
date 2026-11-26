@@ -542,4 +542,16 @@ mod tests {
             assert!(matches!(out.first(), Some(0) | Some(1)));
         }
     }
+
+    #[test]
+    fn bold_at_the_caret_shows_in_the_format_state_and_sticks_to_typing() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        ok("init", json!({"reset": true, "locale": "en-US"}));
+        ok("run", json!({"id": "text.insert", "params": {"text": "Plain "}}));
+        let b = ok("run", json!({"id": "format.bold"}));
+        assert_eq!(b["view"]["format"]["bold"], true, "the Bold button lights up before typing");
+        let t = ok("run", json!({"id": "text.insert", "params": {"text": "x"}}));
+        assert_eq!(t["view"]["format"]["bold"], true, "and stays lit while typing");
+        assert_eq!(ok("run", json!({"id": "format.bold"}))["view"]["format"]["bold"], false);
+    }
 }

@@ -15,6 +15,10 @@ on:
         description: "Build even if this tag is already released (bumps the build number)"
         type: boolean
         default: false
+      publish:
+        description: "Publish a release (off: a test APK as a workflow artifact only)"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -37,13 +41,15 @@ jobs:
         env:
           INPUT_TAG: ${{ inputs.tag }}
           REBUILD: ${{ inputs.rebuild }}
+          PUBLISH: ${{ inputs.publish }}
         run: |
           set -euo pipefail
           tag="${INPUT_TAG:-$(gh release view -R "$UPSTREAM" --json tagName -q .tagName)}"
           [[ "$tag" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { echo "unexpected tag: $tag"; exit 1; }
           # Builds of this tag already released here: each rebuild gets the next build number.
           rev=$(gh release list -R "$GITHUB_REPOSITORY" --limit 200 --json tagName -q '.[].tagName' | grep -c "^wordcraft-$tag\(-r[0-9]*\)\?$" || true)
-          if [ "$rev" -gt 0 ] && [ "$REBUILD" != "true" ]; then
+          # The scheduled run has no inputs: it publishes. A test build is never skipped.
+          if [ "$rev" -gt 0 ] && [ "$REBUILD" != "true" ] && [ "${PUBLISH:-}" != "false" ]; then
             echo "wordcraft-$tag already released, nothing to do"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           code=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 10000 + BASH_REMATCH[3] * 100 + rev ))
@@ -65,11 +71,36 @@ jobs:
           persist-credentials: false
 
       - name: Add the Android app to the upstream source
+        id: app
         if: steps.pick.outputs.skip == 'false'
         run: |
           set -euo pipefail
           cp -r overlay/wordcraft/app-android upstream/apps/wordcraft-android
           git -C upstream apply --3way "$GITHUB_WORKSPACE/overlay/wordcraft/engine.patch"
+          echo "i18n=$(tr -d '[:space:]' < upstream/craft-i18n.rev)" >> "$GITHUB_OUTPUT"
+
+      # The interface catalogs and language data at the revision this upstream release pins.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.pick.outputs.skip == 'false'
+        with:
+          repository: storytold/craft-i18n
+          ref: ${{ steps.app.outputs.i18n }}
+          path: i18n
+          persist-credentials: false
+
+      - name: Bundle the interface translations (the device's language picks one at run time)
+        if: steps.pick.outputs.skip == 'false'
+        run: |
+          set -euo pipefail
+          echo "CRAFT_I18N_DIR=$GITHUB_WORKSPACE/i18n" >> "$GITHUB_ENV"
+          out=upstream/apps/wordcraft-android/app/src/main/assets/i18n
+          for d in i18n/locales/*/; do
+            loc=$(basename "$d")
+            [ -f "$d/wordcraft.tsv" ] || continue
+            mkdir -p "$out/$loc" && cp "$d/common.tsv" "$d/wordcraft.tsv" "$out/$loc/"
+          done
+          test -f "$out/it/wordcraft.tsv"
+          echo "$(ls "$out" | wc -l) languages"
 
       - name: Toolchains (Java 17, NDK, Rust Android target, cargo-ndk)
         if: steps.pick.outputs.skip == 'false'
@@ -108,17 +139,23 @@ jobs:
           "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify "$apk"
           cp "$apk" "$RUNNER_TEMP/wordcraft-${{ steps.pick.outputs.tag }}-arm64.apk"
 
+      - name: Keep the test APK
+        if: steps.pick.outputs.skip == 'false' && inputs.publish == false
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wordcraft-test-apk
+          path: ${{ runner.temp }}/wordcraft-${{ steps.pick.outputs.tag }}-arm64.apk
+          retention-days: 7
+
       - name: Publish the release
-        if: steps.pick.outputs.skip == 'false'
+        if: steps.pick.outputs.skip == 'false' && inputs.publish != false
         run: |
           set -euo pipefail
           apk="$RUNNER_TEMP/wordcraft-${{ steps.pick.outputs.tag }}-arm64.apk"
           (cd "$RUNNER_TEMP" && sha256sum "${apk##*/}") | tee "$apk.sha256"
           tag=${{ steps.pick.outputs.tag }}
           cat > "$RUNNER_TEMP/notes.md" <<NOTES
-          Build non ufficiale per uso personale, da [$UPSTREAM $tag](https://github.com/$UPSTREAM/releases/tag/$tag) con il port Android di [VenTheZone/wordcraft](https://github.com/VenTheZone/wordcraft), adattato con l'aiuto di un LLM. Fornita così com'è, senza garanzie e senza responsabilità per malfunzionamenti o danni: vedi il README.
-
-          *Unofficial personal build, adapted with the help of an LLM. Provided as is, without warranty or liability.*
+          Unofficial build for personal use only, from [$UPSTREAM $tag](https://github.com/$UPSTREAM/releases/tag/$tag) with [VenTheZone/wordcraft](https://github.com/VenTheZone/wordcraft)'s Android port, adapted with the help of an LLM. Provided as is, without warranty and without liability for malfunctions or damage: see the README.
           NOTES
           gh release create "${{ steps.pick.outputs.release }}" "$apk" "$apk.sha256" -R "$GITHUB_REPOSITORY" \
             --title "WordCraft $tag (Android)" --notes-file "$RUNNER_TEMP/notes.md"
