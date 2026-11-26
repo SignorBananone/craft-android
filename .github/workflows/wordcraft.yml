@@ -76,7 +76,9 @@ jobs:
         run: |
           set -euo pipefail
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+          # Licences answered from a process substitution: a `yes |` pipe dies of SIGPIPE under pipefail.
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" < <(yes) | tail -3
+          test -d "$ANDROID_HOME/ndk/$NDK_VERSION" || { echo "NDK $NDK_VERSION not installed"; exit 1; }
           rustup toolchain install stable --profile minimal --target aarch64-linux-android
           cargo install cargo-ndk --version 4.1.2 --locked
 
