@@ -17,3 +17,5 @@
 	Pick the .aff file and the .dic file of a Hunspell dictionary together (press and hold the first one, then tap the second). Their names may hold only letters, digits, _ and -, as it_IT.aff.	Scegli insieme il file .aff e il file .dic di un dizionario Hunspell (tieni premuto il primo, poi tocca il secondo). I nomi possono contenere solo lettere, cifre, _ e -, come it_IT.aff.
 	Couldn't import the dictionary	Impossibile importare il dizionario
 	Imported	Importato
+	Save changes?	Salvare le modifiche?
+	Recover unsaved work?	Recuperare il lavoro non salvato?
