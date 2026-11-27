@@ -5890,10 +5890,10 @@ index 9db376fb..eb409844 100644
      let g = if base.covers(need_r, need_c) {
 diff --git a/crates/ui-egui/src/phone.rs b/crates/ui-egui/src/phone.rs
 new file mode 100644
-index 00000000..8c2e6b06
+index 00000000..4511f2d8
 --- /dev/null
 +++ b/crates/ui-egui/src/phone.rs
-@@ -0,0 +1,1948 @@
+@@ -0,0 +1,1950 @@
 +//! The phone layout, the shared shell of the Craft phone apps (WordCraft, GridCraft, DeckCraft): a
 +//! narrow window (a phone) gets a top app bar, a fixed tab bar at the bottom and bottom sheets in
 +//! place of the ribbon, title bar and sheet tabs. The tab bar's first slot is the active sheet:
@@ -7523,6 +7523,8 @@ index 00000000..8c2e6b06
 +    } else {
 +        app.grid.drag = grid::Drag::None;
 +        grid::fill_to(app, cur, target, false);
++        // The cells were painted before the fill: draw them again, or the filled values wait for the next touch.
++        ctx.request_repaint();
 +    }
 +    true
 +}
