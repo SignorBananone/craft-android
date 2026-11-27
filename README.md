@@ -65,7 +65,8 @@ All ports are MIT or Apache-2.0, like the apps.
   - Italian strings the craft-i18n catalogs lack, in `assets/i18n/it/android.tsv`.
 - `wordcraft/engine.patch`: the engine additions the app needs (pen toggle, clipboard counter,
   page render key and options, Android system fonts), about 330 lines, from the same port, plus
-  the "Also accept English words" filter in `crates/layout/src/para/proof.rs`.
+  the "Also accept English words" filter in `crates/layout/src/para/proof.rs` and the proofing
+  settings in the page view key (`session/page_view.rs`), so a switch redraws the marks.
 - `gridcraft/android.patch`, `deckcraft/android.patch`: Murdock011's ports as one patch over the
   upstream v0.19.1 release, plus release signing and the upstream version in the Gradle app.
   Each app is labelled "<App> Android" on the device (WordCraft Android, GridCraft Android,

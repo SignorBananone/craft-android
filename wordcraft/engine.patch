@@ -101,10 +101,10 @@ index 0b09db92..0f27c1a7 100644
              find,
 diff --git a/crates/engine/src/session/page_view.rs b/crates/engine/src/session/page_view.rs
 new file mode 100644
-index 00000000..96f720c5
+index 00000000..997a16c2
 --- /dev/null
 +++ b/crates/engine/src/session/page_view.rs
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,68 @@
 +//! How the open view draws pages: shared by every front end (egui, Android) so a page raster
 +//! cache keys and renders the same way everywhere.
 +use super::Session;
@@ -160,6 +160,10 @@ index 00000000..96f720c5
 +        (v.marks, self.prefs.marks, v.show_markup, v.dark_mode, wordcraft_render::DARK_PAPER, v.hide_ink, v.draw.replay).hash(&mut h);
 +        (v.read_mode, v.read_page_color, self.prefs.paper_color).hash(&mut h);
 +        self.prefs.markup.hash(&mut h);
++        // The proofing marks: a switch, a dictionary or an added word changes them, not the text.
++        let pr = &self.prefs;
++        (v.proofing, pr.mark_grammar, pr.ignore_uppercase, pr.ignore_numbers, pr.ignore_internet).hash(&mut h);
++        (wordcraft_proof::dictionary_generation(), wordcraft_layout::para::also_english()).hash(&mut h);
 +        dim_body.hash(&mut h);
 +        format!("{:?}{:?}{:?}", self.doc.settings.page_color, self.doc.settings.page_picture, self.doc.settings.watermark).hash(&mut h);
 +        self.doc.media.len().hash(&mut h);
@@ -217,10 +221,10 @@ index bad50faa..3ee083c4 100644
  /// Bold and italic of a paragraph's character, in a document.
 diff --git a/crates/engine/src/tests/page_view.rs b/crates/engine/src/tests/page_view.rs
 new file mode 100644
-index 00000000..ee55b540
+index 00000000..b4c11df7
 --- /dev/null
 +++ b/crates/engine/src/tests/page_view.rs
-@@ -0,0 +1,39 @@
+@@ -0,0 +1,52 @@
 +use crate::Session;
 +use serde_json::json;
 +
@@ -259,6 +263,19 @@ index 00000000..ee55b540
 +    assert!(s.page_render_options(false).dark);
 +    assert_ne!(k1, s.page_view_key(false, None));
 +    assert!(!s.page_render_options(true).display.dim_header);
++}
++
++/// Proofing marks change with the switches and the dictionaries, not the text: the view key
++/// changes with them, so a page cached with the old marks is drawn again.
++#[test]
++fn view_key_follows_proofing() {
++    let mut s = two_page_session();
++    let k0 = s.page_view_key(false, None);
++    s.view.proofing = !s.view.proofing;
++    let k1 = s.page_view_key(false, None);
++    assert_ne!(k0, k1);
++    s.prefs.mark_grammar = !s.prefs.mark_grammar;
++    assert_ne!(k1, s.page_view_key(false, None));
 +}
 diff --git a/crates/fonts/src/fontdb/names.rs b/crates/fonts/src/fontdb/names.rs
 index 3d097d87..6b395b03 100644
@@ -320,7 +337,7 @@ index 6178d9ce..6051f24e 100644
  #[derive(Clone, Debug, Default)]
  pub struct DocLayout {
 diff --git a/crates/layout/src/para.rs b/crates/layout/src/para.rs
-index 44bc2f6f..c7e28984 100644
+index 44bc2f6f..becf0f17 100644
 --- a/crates/layout/src/para.rs
 +++ b/crates/layout/src/para.rs
 @@ -43,7 +43,7 @@ pub use model::{CellText, ClKind, Cluster, Enclosed, Glyph, Label, LabelRun, Lin
@@ -328,15 +345,15 @@ index 44bc2f6f..c7e28984 100644
  #[cfg(test)]
  pub(crate) use paragraph::word_widths;
 -pub use proof::{ProofRun, is_list_item, paragraph_issues, proof_runs, proof_text};
-+pub use proof::{ProofRun, is_list_item, paragraph_issues, proof_runs, proof_text, set_also_english};
++pub use proof::{ProofRun, is_list_item, paragraph_issues, proof_runs, proof_text, also_english, set_also_english};
  
  /// A laid-out paragraph.
  #[derive(Clone, Debug)]
 diff --git a/crates/layout/src/para/proof.rs b/crates/layout/src/para/proof.rs
-index 0b979419..7a5df67a 100644
+index 0b979419..0f3201a3 100644
 --- a/crates/layout/src/para/proof.rs
 +++ b/crates/layout/src/para/proof.rs
-@@ -1,5 +1,15 @@
+@@ -1,5 +1,20 @@
  use super::{CharProps, Document, Paragraph, ResolvedChar};
  
 +/// Accept a word that English spells correctly in text of any other language too: a host
@@ -349,16 +366,21 @@ index 0b979419..7a5df67a 100644
 +    ALSO_ENGLISH.store(on, std::sync::atomic::Ordering::Relaxed);
 +}
 +
++/// Is [`ALSO_ENGLISH`] on?
++pub fn also_english() -> bool {
++    ALSO_ENGLISH.load(std::sync::atomic::Ordering::Relaxed)
++}
++
  /// One run's proofing: its bytes in the paragraph, its language (`w:lang`, resolved through the
  /// styles: the document default, paragraph and character styles, direct formatting) and whether
  /// it is left unchecked ("Do not check spelling or grammar", hidden text, hyperlinks).
-@@ -47,13 +57,25 @@ pub fn paragraph_issues(
+@@ -47,13 +62,25 @@ pub fn paragraph_issues(
      let text = proof_text(p);
      let spans: Vec<(std::ops::Range<usize>, wordcraft_proof::ProofLang)> = runs.iter().map(|r| (r.range.clone(), r.lang)).collect();
      let skipped = skipped_ranges(runs);
 -    let issues = wordcraft_proof::check_text_with(&text, &spans, spelling, grammar, list_item);
 +    let mut issues = wordcraft_proof::check_text_with(&text, &spans, spelling, grammar, list_item);
-+    if ALSO_ENGLISH.load(std::sync::atomic::Ordering::Relaxed) {
++    if also_english() {
 +        drop_english_words(&mut issues, &text, spelling);
 +    }
      if skipped.is_empty() {
@@ -379,7 +401,7 @@ index 0b979419..7a5df67a 100644
  /// The byte ranges of the runs left unchecked, in order, those that overlap merged: their
  /// starts and ends both rise, so [`overlaps`] finds an issue's by binary search instead of
  /// looking at every run for every issue.
-@@ -152,4 +174,18 @@ mod tests {
+@@ -152,4 +179,18 @@ mod tests {
          }
          assert!(skipped_ranges(&[run(0..5, false)]).is_empty());
      }

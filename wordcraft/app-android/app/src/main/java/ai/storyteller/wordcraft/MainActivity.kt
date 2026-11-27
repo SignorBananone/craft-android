@@ -6,7 +6,12 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
+import android.graphics.Typeface
 import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import android.widget.TextView
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -280,10 +285,20 @@ class MainActivity : ComponentActivity() {
                     tr("Add to Dictionary") to { engine.run("review.addToDictionary", JSONObject().put("word", word)) },
                     tr("Ignore All") to { engine.run("review.ignoreAll", JSONObject().put("word", word)) },
                 ) else emptyList()
+        // The keyboard would cover the end of the list.
+        getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(window.decorView.windowToken, 0)
         val theme = if (dark) android.R.style.Theme_Material_Dialog_Alert else android.R.style.Theme_Material_Light_Dialog_Alert
         AlertDialog.Builder(this, theme)
             .setTitle(if (spelling) word else issue.optString("message").ifEmpty { word })
-            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
+            .setAdapter(object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, items.map { it.first }) {
+                // Sized for e-ink and a finger; the actions after the words in bold.
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+                    (super.getView(position, convertView, parent) as TextView).apply {
+                        textSize = 20f
+                        minHeight = (56 * resources.displayMetrics.density).toInt()
+                        setTypeface(null, if (position >= maxOf(sugg.size, 1)) Typeface.BOLD else Typeface.NORMAL)
+                    }
+            }) { _, i -> items[i].second() }
             .setNegativeButton(tr("Cancel"), null)
             .show()
     }
