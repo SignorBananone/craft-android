@@ -5176,10 +5176,10 @@ index dedead69..72430245 100644
              }
          }
 diff --git a/crates/ui-egui/src/grid/show.rs b/crates/ui-egui/src/grid/show.rs
-index 34b76c98..13748390 100644
+index 34b76c98..1e3e92a5 100644
 --- a/crates/ui-egui/src/grid/show.rs
 +++ b/crates/ui-egui/src/grid/show.rs
-@@ -1,19 +1,110 @@
+@@ -1,19 +1,112 @@
 +#[cfg(test)]
 +use super::CellRef;
  use super::Trace;
@@ -5257,8 +5257,8 @@ index 34b76c98..13748390 100644
 +
 +/// Whether a touch press on the phone began where its drag is not a pan, so `interact` gets it as a
 +/// mouse drag: on the selected object's handles or body (resize or move), on the line between two
-+/// column or row headings (resize the column or row), or on the cells while a formula is being
-+/// written (point at a range).
++/// column or row headings (resize the column or row), on the cells while a formula is being
++/// written (point at a range), or on the active cell (select from it, as a mouse drag does).
 +fn touch_drag_is_not_a_pan(
 +    app: &mut SheetApp,
 +    ui: &egui::Ui,
@@ -5282,6 +5282,8 @@ index 34b76c98..13748390 100644
 +    (geo.in_col_header(p) && touch_col_edge(&geo, sh, &sel, p.x).is_some())
 +        || (geo.in_row_header(p) && touch_row_edge(&geo, sh, &sel, p.y).is_some())
 +        || (geo.in_cells(p) && app.editor.as_ref().is_some_and(|e| e.can_point()))
++        // Only the active cell: a drag on a selected column or a big selection still pans.
++        || (geo.in_cells(p) && geo.cell_at(sh, p) == sel.active)
 +}
 +
 +/// The grid's rectangle inside the space before it: the vertical scrollbar takes `bar` pt on the right,
@@ -5296,7 +5298,7 @@ index 34b76c98..13748390 100644
  
  /// The line positions and outlines of sheet `si`: the ones built for it before while it is the
  /// same sheet, else built now and kept (see `GridState::lines`).
-@@ -43,17 +134,15 @@ fn kept_cf(app: &mut SheetApp, wb: &Workbook, si: usize) -> CfCache {
+@@ -43,17 +136,15 @@ fn kept_cf(app: &mut SheetApp, wb: &Workbook, si: usize) -> CfCache {
  }
  
  pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
@@ -5319,7 +5321,7 @@ index 34b76c98..13748390 100644
      app.grid.rect = Some(rect);
      let Some(d) = app.session.active() else { return };
      let wb: Arc<Workbook> = d.wb.clone();
-@@ -84,7 +173,9 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
+@@ -84,7 +175,9 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
      };
      // Scrolling.
      let (scroll_delta, zoom_delta, modifiers, now) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.modifiers, i.time));
@@ -5330,7 +5332,7 @@ index 34b76c98..13748390 100644
          if zoom_delta != 1.0 {
              // egui's zoom factor is e^(speed × points); one notch is `line_scroll_speed` points.
              let notch = ui.ctx().options(|o| o.input_options.scroll_zoom_speed * o.input_options.line_scroll_speed);
-@@ -115,7 +206,7 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
+@@ -115,7 +208,7 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
              }
              app.grid.wheel_zoom = Some(zooming);
          } else if scroll_delta != egui::Vec2::ZERO {
@@ -5339,14 +5341,15 @@ index 34b76c98..13748390 100644
              let mut d = scroll_delta;
              // A horizontal swipe moves the content the way the fingers go, which is towards
              // higher columns on a mirrored sheet.
-@@ -129,12 +220,13 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
+@@ -129,12 +222,14 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
          }
      }
      // A one-finger touch drag pans the sheet, the content following the finger; it doesn't select.
 -    // (Two fingers pinch-zoom through `zoom_delta` above.)
 -    if resp.drag_started() && ui.input(|i| i.any_touches()) {
 +    // (Two fingers pinch-zoom through `zoom_delta` above.) A drag that resizes or moves the selected
-+    // object, resizes a column or row, or points at a range for a formula doesn't pan.
++    // object, resizes a column or row, points at a range for a formula, or starts on the active cell
++    // doesn't pan.
 +    if resp.drag_started() && ui.input(|i| i.any_touches()) && !touch_drag_is_not_a_pan(app, ui, sh, view.scroll, &make_geo) {
          app.grid.touch_pan = true;
      }
@@ -5356,7 +5359,7 @@ index 34b76c98..13748390 100644
          let mut d = resp.drag_delta();
          if sh.right_to_left {
              d.x = -d.x;
-@@ -171,7 +263,7 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
+@@ -171,7 +266,7 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
      let outline = selection_outline(app, ui, &geo, sh, &sel, place, now);
      app.grid.geo = Some(geo.clone());
      let painter = ui.painter_at(rect);
@@ -5365,7 +5368,7 @@ index 34b76c98..13748390 100644
      // Everything up to the headers is painted in logical (left-to-right) coordinates.
      let mirror_from = painter.add(egui::Shape::Noop);
      // A rule over a whole column scans it for its statistics: done once per change of the sheet,
-@@ -236,7 +328,7 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
+@@ -236,7 +331,7 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
      if geo.paper.is_some() {
          crate::paper_view::paint_rulers(app, &painter, rect, &geo, &t);
      }
@@ -5374,7 +5377,7 @@ index 34b76c98..13748390 100644
      let track_x = vertical_scroll_track(available, rect, rtl);
      // The track starts below the column headings and frozen rows; the bar's column beside them
      // takes its colour too instead of showing a light square in dark mode.
-@@ -359,7 +451,13 @@ impl<F: Fn(&mut SheetApp, egui::Vec2) -> Geo> ActiveCellVisibility<'_, F> {
+@@ -359,7 +454,13 @@ impl<F: Fn(&mut SheetApp, egui::Vec2) -> Geo> ActiveCellVisibility<'_, F> {
      }
  }
  
@@ -5389,7 +5392,7 @@ index 34b76c98..13748390 100644
      let previous_popups = (app.grid.filter_menu, app.grid.list_picker, app.grid.header_menu, app.grid.fill_menu);
      // A pan the grid never saw end (it was hidden mid-drag) must not swallow the next press.
      if app.grid.touch_pan && !resp.dragged() && !resp.drag_stopped() {
-@@ -370,7 +468,7 @@ fn show_grid_interactions(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Re
+@@ -370,7 +471,7 @@ fn show_grid_interactions(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Re
          if !resp.dragged() {
              app.grid.touch_pan = false;
          }
@@ -5398,7 +5401,7 @@ index 34b76c98..13748390 100644
          crate::paper_view::interact(app, ui, resp, geo, sh, wb);
          interact(app, ui, resp, geo, sh, wb);
      }
-@@ -706,6 +804,8 @@ pub(crate) struct OverlayInput<'a> {
+@@ -706,6 +807,8 @@ pub(crate) struct OverlayInput<'a> {
  
  pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
      let OverlayInput { app, ui, painter: p, geo, workbook: wb, sheet_index: si, sheet: sh, selection: sel } = input;
@@ -5407,7 +5410,7 @@ index 34b76c98..13748390 100644
      // Validation dropdown arrow for the active cell.
      if app.editor.is_none()
          && let Some(r) = validation_arrow(sh, geo, sel.active)
-@@ -717,6 +817,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
+@@ -717,6 +820,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
      }
      // Input message of the active cell's validation, hidden while its list is open: it would cover the items.
      if app.editor.is_none()
@@ -5415,7 +5418,7 @@ index 34b76c98..13748390 100644
          && app.grid.list_picker != Some(sel.active)
          && let Some(dv) = sh.validations.iter().find(|d| d.ranges.iter().any(|r| r.contains(sel.active)))
          && dv.show_input
-@@ -743,7 +844,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
+@@ -743,7 +847,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
      let all_notes = app.session.show_all_notes;
      for (c, cm) in &sh.comments {
          let show = cm.visible || (all_notes && !cm.threaded) || hover == Some(*c);
@@ -5424,7 +5427,7 @@ index 34b76c98..13748390 100644
              continue;
          }
          let r = geo.cell_rect(sh, *c);
-@@ -771,6 +872,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
+@@ -771,6 +875,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
      // Hyperlink tooltip.
      if let Some(h) = hover.and_then(|c| sh.hyperlinks.get(&c))
          && app.editor.is_none()
@@ -11484,14 +11487,14 @@ index 00000000..0bea71df
 +}
 diff --git a/crates/ui-egui/tests/it/phone_touch_editing.rs b/crates/ui-egui/tests/it/phone_touch_editing.rs
 new file mode 100644
-index 00000000..4ed5c99f
+index 00000000..cc90e597
 --- /dev/null
 +++ b/crates/ui-egui/tests/it/phone_touch_editing.rs
-@@ -0,0 +1,341 @@
+@@ -0,0 +1,375 @@
 +//! Editing with one finger on the phone: a drag from the edge of a selected column's or row's heading
-+//! resizes it, a drag over the cells while a formula is written points at a range, and a drag of the
-+//! selection's bottom-right handle fills from it, as a spreadsheet's fill handle does. None of them pans the grid,
-+//! while a drag elsewhere on the headings still does.
++//! resizes it, a drag over the cells while a formula is written points at a range, a drag that starts
++//! on the active cell extends the selection, and a drag of the selection's bottom-right handle fills from it, as a
++//! spreadsheet's fill handle does. None of them pans the grid, while a drag elsewhere still does.
 +
 +use egui::{Event, Modifiers, PointerButton, Pos2, TouchDeviceId, TouchId, TouchPhase, vec2};
 +use gridcraft_engine::Session;
@@ -11680,6 +11683,40 @@ index 00000000..4ed5c99f
 +    let text = h.state().editor.as_ref().map(|e| e.text.clone());
 +    assert_eq!(text.as_deref(), Some("=SUM(A1:A3"), "the drag pointed at A1:A3");
 +    assert_eq!(scroll(&h), scroll0, "the grid did not pan");
++}
++
++#[test]
++fn a_finger_drag_from_the_selected_cell_extends_the_selection() {
++    let mut h = harness(|s| {
++        s.execute("selection.set", json!({"range": "B2"})).unwrap();
++    });
++    let scroll0 = scroll(&h);
++    let (b2, d4) = (cell_rect(&h, "B2").center(), cell_rect(&h, "D4").center());
++    drag(&mut h, b2, d4);
++    assert_eq!(h.state().session.active().unwrap().selection.current().a1(), "B2:D4", "the drag selected B2:D4");
++    assert_eq!(scroll(&h), scroll0, "the grid did not pan");
++}
++
++#[test]
++fn a_finger_drag_from_a_cell_outside_the_selection_still_pans() {
++    let mut h = harness(|s| {
++        s.execute("selection.set", json!({"range": "B2"})).unwrap();
++    });
++    let from = cell_rect(&h, "B12").center();
++    drag(&mut h, from, from - vec2(0.0, 200.0));
++    assert!(scroll(&h).y > 0.0, "the drag scrolled down");
++    assert_eq!(h.state().session.active().unwrap().selection.current().a1(), "B2", "the selection stayed");
++}
++
++#[test]
++fn a_finger_drag_on_a_selected_column_still_pans() {
++    let mut h = harness(|s| {
++        s.execute("selection.set", json!({"range": "B:B", "active": "B1"})).unwrap();
++    });
++    let from = cell_rect(&h, "B12").center();
++    drag(&mut h, from, from - vec2(0.0, 200.0));
++    assert!(scroll(&h).y > 0.0, "the drag scrolled down");
++    assert_eq!(h.state().session.active().unwrap().selection.current().a1(), "B:B", "the selection stayed");
 +}
 +
 +/// A1 holding `=1+1`, selected.
