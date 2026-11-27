@@ -1,3 +1,78 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 92451aa8..e16c6441 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -171,6 +171,7 @@ dependencies = [
+  "ndk-context",
+  "ndk-sys",
+  "num_enum",
++ "simd_cesu8",
+  "thiserror 2.0.21",
+ ]
+ 
+@@ -180,6 +181,23 @@ version = "0.2.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "fc7eb209b1518d6bb87b283c20095f5228ecda460da70b44f0802523dea6da04"
+ 
++[[package]]
++name = "android_log-sys"
++version = "0.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "84521a3cf562bc62942e294181d9eef17eb38ceb8c68677bc49f144e4c3d4f8d"
++
++[[package]]
++name = "android_logger"
++version = "0.15.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "dbb4e440d04be07da1f1bf44fb4495ebd58669372fe0cffa6e48595ac5bd88a3"
++dependencies = [
++ "android_log-sys",
++ "env_filter",
++ "log",
++]
++
+ [[package]]
+ name = "android_system_properties"
+ version = "0.1.6"
+@@ -1488,6 +1506,16 @@ dependencies = [
+  "syn 2.0.119",
+ ]
+ 
++[[package]]
++name = "env_filter"
++version = "0.1.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1bf3c259d255ca70051b30e2e95b5446cdb8949ac4cd22c0d7fd634d89f568e2"
++dependencies = [
++ "log",
++ "regex",
++]
++
+ [[package]]
+ name = "epaint"
+ version = "0.37.0"
+@@ -2049,6 +2077,21 @@ dependencies = [
+  "winresource",
+ ]
+ 
++[[package]]
++name = "gridcraft-android"
++version = "0.19.1"
++dependencies = [
++ "android-activity",
++ "android_logger",
++ "eframe",
++ "egui",
++ "gridcraft-engine",
++ "gridcraft-ui-egui",
++ "jni",
++ "log",
++ "pollster 1.0.1",
++]
++
+ [[package]]
+ name = "gridcraft-calc"
+ version = "0.19.1"
 diff --git a/apps/gridcraft-android/Cargo.toml b/apps/gridcraft-android/Cargo.toml
 new file mode 100644
 index 00000000..790f6de0
@@ -5540,15 +5615,14 @@ index 00000000..567e8f50
 +    }
 +}
 diff --git a/crates/ui-egui/src/i18n/it.rs b/crates/ui-egui/src/i18n/it.rs
-index dcede52c..2160d623 100644
+index dcede52c..3e35a68d 100644
 --- a/crates/ui-egui/src/i18n/it.rs
 +++ b/crates/ui-egui/src/i18n/it.rs
-@@ -1018,6 +1018,9 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
+@@ -1018,6 +1018,8 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
          "Show" => "Mostra",
          "Collapse dialog" => "Comprimi finestra di dialogo",
          "Expand dialog" => "Espandi finestra di dialogo",
 +        "More" => "Altro",
-+        "Drag the square to fill" => "Trascina il quadratino per riempire",
 +        "Saved" => "Salvato",
          _ => return None,
      })
@@ -5816,10 +5890,10 @@ index 9db376fb..eb409844 100644
      let g = if base.covers(need_r, need_c) {
 diff --git a/crates/ui-egui/src/phone.rs b/crates/ui-egui/src/phone.rs
 new file mode 100644
-index 00000000..3eead762
+index 00000000..8c2e6b06
 --- /dev/null
 +++ b/crates/ui-egui/src/phone.rs
-@@ -0,0 +1,1983 @@
+@@ -0,0 +1,1948 @@
 +//! The phone layout, the shared shell of the Craft phone apps (WordCraft, GridCraft, DeckCraft): a
 +//! narrow window (a phone) gets a top app bar, a fixed tab bar at the bottom and bottom sheets in
 +//! place of the ribbon, title bar and sheet tabs. The tab bar's first slot is the active sheet:
@@ -5967,8 +6041,6 @@ index 00000000..3eead762
 +    Zoom(i32),
 +    /// Insert > Comment: the comment dialog (with its text field), not the command with no text.
 +    Comment,
-+    /// The action bar's Fill: the selection's bottom-right handle becomes a fill handle (see `touch_gestures`).
-+    Fill,
 +}
 +
 +/// The open sheet (a tab, More or Sheets), or `None` while no sheet is open. Kept in egui's memory,
@@ -7023,12 +7095,6 @@ index 00000000..3eead762
 +        }
 +        Act::Comment => app.open_dialog("comment", json!({"threaded": true})),
 +        Act::Page(p) => set_palette(ctx, Some(p)),
-+        Act::Fill => {
-+            if let Some(key) = fill_key(app) {
-+                ctx.data_mut(|d| d.insert_temp(fill_id(), key));
-+                app.toast = Some(("Drag the square to fill".into(), crate::now_ms()));
-+            }
-+        }
 +    }
 +}
 +
@@ -7332,8 +7398,9 @@ index 00000000..3eead762
 +    close
 +}
 +
-+/// Touch selection on the grid: a handle at each corner of the selection, and a long press that
-+/// selects a cell and opens the action bar above (or below) the selection.
++/// Touch selection on the grid: a dot at the selection's top-left corner that resizes it, a square at
++/// its bottom-right corner that fills from it (as a spreadsheet's fill handle does), and a long press
++/// that selects a cell and opens the action bar above (or below) the selection.
 +/// A handle's dot is 12 pt; its touch target is 48 pt.
 +const HANDLE_HIT: f32 = 48.0;
 +const HANDLE_R: f32 = 6.0;
@@ -7348,15 +7415,13 @@ index 00000000..3eead762
 +/// Within this many points of a cell edge, a handle drag scrolls the grid.
 +const EDGE: f32 = 24.0;
 +
-+/// The action bar's buttons: the clipboard, Clear and Fill Down run their commands, Fill turns the
-+/// bottom-right handle into a fill handle, the two insert and delete entries open their dialogs (as
-+/// the ribbon's ellipsis entries do).
-+const BAR_ITEMS: [(&str, Icon, Act); 10] = [
++/// The action bar's buttons: the clipboard, Clear and Fill Down run their commands, the two insert and
++/// delete entries open their dialogs (as the ribbon's ellipsis entries do).
++const BAR_ITEMS: [(&str, Icon, Act); 9] = [
 +    ("Cut", Icon::Cut, Act::Copy("edit.cut")),
 +    ("Copy", Icon::Copy, Act::Copy("edit.copy")),
 +    ("Paste", Icon::Paste, Act::Run("edit.paste")),
 +    ("Clear", Icon::Eraser, Act::Run("edit.clearContents")),
-+    ("Fill", Icon::FillDown, Act::Fill),
 +    ("Fill Down", Icon::FillDown, Act::Run("edit.fillDown")),
 +    ("Insert…", Icon::Insert, Act::Dialog("insertCells", None)),
 +    ("Delete…", Icon::Delete, Act::Dialog("deleteCells", None)),
@@ -7418,23 +7483,10 @@ index 00000000..3eead762
 +    egui::Id::unique("phone_handle_tap_press")
 +}
 +
-+/// The selection Fill was armed for (the action bar's Fill), as [`fill_key`] gives it. While the selection
-+/// is still that area of that sheet, its bottom-right handle fills instead of resizing it; selecting
-+/// anything else, or one fill, ends it.
-+fn fill_id() -> egui::Id {
-+    egui::Id::unique("phone_fill_source")
-+}
-+
-+/// The active selection's area with its document and sheet: (document uid, sheet index, area).
-+fn fill_key(app: &SheetApp) -> Option<(u64, usize, RangeRef)> {
-+    app.session.active().map(|d| (d.uid, d.wb.active_sheet(), d.selection.current()))
-+}
-+
-+/// The selection area after a handle drag: the corner opposite the dragged handle stays where it is,
-+/// and the dragged corner goes to `cell`. `moving_start` is the top-left handle.
-+pub(crate) fn handle_range(current: RangeRef, moving_start: bool, cell: CellRef) -> RangeRef {
-+    let fixed = if moving_start { current.end } else { current.start };
-+    RangeRef::new(fixed, cell)
++/// The selection area when a handle drag began. The drag resizes that area, so the corner opposite the
++/// handle stays put also once the finger has crossed it and the area has flipped.
++fn handle_area_id() -> egui::Id {
++    egui::Id::unique("phone_handle_drag_area")
 +}
 +
 +/// The grid's auto-scroll while a handle is dragged near the cells' edges, in logical points.
@@ -7455,7 +7507,7 @@ index 00000000..3eead762
 +
 +/// A Fill drag follows the finger, also once the selection's corner has scrolled out of view and its
 +/// handle is no longer drawn; the grid paints the area to fill, as for the desktop's fill handle. A
-+/// second finger cancels it. When the finger leaves, the area it reached is filled, and Fill ends.
++/// second finger cancels it. When the finger leaves, the area it reached is filled.
 +/// Returns whether a Fill drag took this frame.
 +fn follow_fill(app: &mut SheetApp, ctx: &Context, geo: &Geo, sh: &Sheet, cur: RangeRef, down: bool, multi: bool) -> bool {
 +    let grid::Drag::Fill { target: Some(target), menu: false } = app.grid.drag else { return false };
@@ -7470,7 +7522,6 @@ index 00000000..3eead762
 +        }
 +    } else {
 +        app.grid.drag = grid::Drag::None;
-+        ctx.data_mut(|d| d.remove::<(u64, usize, RangeRef)>(fill_id()));
 +        grid::fill_to(app, cur, target, false);
 +    }
 +    true
@@ -7494,11 +7545,6 @@ index 00000000..3eead762
 +    let mut held_on_handle = false;
 +    // A press on a filter arrow under a handle is the arrow's (see below): a long press does not start there.
 +    let mut arrow_down = false;
-+    // Fill: the bottom-right handle, drawn square, fills from the selection; the top-left one is hidden.
-+    let filling = fill_key(app).is_some_and(|key| ctx.data(|d| d.get_temp::<(u64, usize, RangeRef)>(fill_id())) == Some(key));
-+    if !filling {
-+        ctx.data_mut(|d| d.remove::<(u64, usize, RangeRef)>(fill_id()));
-+    }
 +    let (down, origin, started, decided, multi, now) = ctx.input(|i| {
 +        (
 +            i.pointer.primary_down(),
@@ -7512,19 +7558,24 @@ index 00000000..3eead762
 +    for (i, (moving_start, corner)) in [(true, logical.left_top()), (false, logical.right_bottom())].into_iter().enumerate() {
 +        // The dot sits diagonally outside the corner, a radius out on each axis, so it never covers the
 +        // corner cell's text. Its touch square is centred on the dot. The handle shows while its corner is
-+        // on the grid, so A1's dot is drawn half off the grid's top-left edge.
-+        if !geo.cells.contains(geo.mirror_pos(corner)) || (filling && moving_start) {
++        // on the grid, so A1's dot is drawn half off the grid's top-left edge. A handle being dragged keeps
++        // its touch target once its corner has scrolled away, so the drag goes on while the grid scrolls.
++        let id = ui.scope_id().with(("phone_handle", i));
++        let shown = geo.cells.contains(geo.mirror_pos(corner));
++        if !shown && ctx.dragged_id() != Some(id) {
 +            continue;
 +        }
++        // The bottom-right handle, drawn square, fills from the selection.
++        let filling = !moving_start;
 +        let out = if moving_start { -HANDLE_R } else { HANDLE_R };
 +        let at = geo.mirror_pos(corner + vec2(out, out));
 +        // Clipped to the cells: a press on the headings, the select-all corner or the scroll bar is not the
 +        // handle's, so the header sees its tap.
 +        let hit = Rect::from_center_size(at, vec2(HANDLE_HIT, HANDLE_HIT)).intersect(geo.cells);
-+        if filling {
++        if shown && filling {
 +            let square = Rect::from_center_size(at, vec2(FILL_SIDE, FILL_SIDE));
 +            ui.painter().rect(square, 0.0, t.accent, Stroke::new(2.0, t.window), StrokeKind::Middle);
-+        } else {
++        } else if shown {
 +            ui.painter().circle(at, HANDLE_R, t.accent, Stroke::new(2.0, t.window));
 +        }
 +        // A filter arrow over the handle's corner takes the touches there: its widget is made after the
@@ -7542,13 +7593,16 @@ index 00000000..3eead762
 +        if arrows.iter().any(|(_, arrow)| arrow.contains(geo.mirror_pos(corner))) {
 +            continue;
 +        }
-+        let resp = ui.interact(hit, ui.scope_id().with(("phone_handle", i)), Sense::drag());
++        let resp = ui.interact(hit, id, Sense::drag());
 +        if !resp.dragged() {
 +            continue;
 +        }
 +        // The handle reports a drag at the press itself, so a press held still is only held: the drag
 +        // starts once the finger moves, and a long press may still open the bar.
 +        held_on_handle = true;
++        if resp.drag_started() {
++            ctx.data_mut(|d| d.insert_temp(handle_area_id(), cur));
++        }
 +        if !decided {
 +            if let (Some(t0), Some(at)) = (started, origin) {
 +                ctx.data_mut(|d| d.insert_temp(handle_tap_id(), (t0, at)));
@@ -7565,8 +7619,10 @@ index 00000000..3eead762
 +                }
 +                continue;
 +            }
-+            let range = handle_range(cur, moving_start, geo.cell_at(sh, p));
-+            let fixed = if moving_start { cur.end } else { cur.start };
++            let area = ctx.data(|d| d.get_temp::<RangeRef>(handle_area_id())).unwrap_or(cur);
++            // The corner opposite the top-left dot stays put; the dragged corner goes to the finger's cell.
++            let fixed = area.end;
++            let range = RangeRef::new(fixed, geo.cell_at(sh, p));
 +            // The active cell stays put while it is in the area; otherwise it moves to the area's start.
 +            let active = if range.contains(sel.active) { sel.active } else { range.start };
 +            let mut ranges: Vec<String> = sel.ranges.iter().map(|r| r.a1()).collect();
@@ -7581,7 +7637,7 @@ index 00000000..3eead762
 +        }
 +    }
 +
-+    if filling && follow_fill(app, &ctx, geo, sh, cur, down, multi) {
++    if follow_fill(app, &ctx, geo, sh, cur, down, multi) {
 +        took = true;
 +    }
 +
@@ -7739,27 +7795,17 @@ index 00000000..3eead762
 +    }
 +
 +    #[test]
-+    fn the_action_bar_shows_fill_where_it_fits_and_keeps_more_on_a_phone() {
-+        // A 412 pt phone: four actions and More (Fill is in More). A tablet held upright in the phone
-+        // layout, 560 pt wide: Fill joins them.
++    fn the_action_bar_shows_more_actions_where_they_fit_and_keeps_more_on_a_phone() {
++        // A 412 pt phone: four actions and More. A tablet held upright in the phone layout, 560 pt
++        // wide: one more action.
 +        assert_eq!(bar_visible(412.0 - 2.0 * GUTTER), BAR_VISIBLE);
 +        assert_eq!(bar_visible(560.0 - 2.0 * GUTTER), 5);
 +        // A phone on its side, 700 pt wide: every button, More included, ends inside the bar.
 +        let width = 700.0 - 2.0 * GUTTER;
 +        let n = bar_visible(width) as f32 + 1.0;
 +        assert!(8.0 + n * BAR_BTN_W + (n - 1.0) * 6.0 <= width, "{n} buttons overflow {width} pt");
-+        assert_eq!(BAR_ITEMS[4].0, "Fill");
 +        assert_eq!(bar_visible(0.0), BAR_VISIBLE, "a bar too narrow still keeps its first actions");
 +        assert_eq!(bar_visible(10_000.0), BAR_ITEMS.len(), "never more slots than actions");
-+    }
-+
-+    #[test]
-+    fn dragging_the_end_handle_keeps_the_start_corner() {
-+        let a1_b4 = RangeRef::new(CellRef::new(0, 0), CellRef::new(3, 1));
-+        // The bottom-right handle dragged to D6: the area grows from A1.
-+        assert_eq!(handle_range(a1_b4, false, CellRef::new(5, 3)).a1(), "A1:D6");
-+        // The top-left handle dragged to C2: the area is B2:C4, normalised around the fixed B4 corner.
-+        assert_eq!(handle_range(a1_b4, true, CellRef::new(1, 2)).a1(), "B2:C4");
 +    }
 +
 +    #[test]
@@ -7794,13 +7840,6 @@ index 00000000..3eead762
 +        assert_eq!(on_slot(Some(BAR_TABS)), Some(MORE), "View is listed in More, so More is on");
 +        assert_eq!(on_slot(Some(MORE)), Some(MORE));
 +        assert_eq!(on_slot(Some(SHEETS)), None, "the Sheets sheet belongs to the sheet button, not a tab");
-+    }
-+
-+    #[test]
-+    fn dragging_a_handle_past_the_other_corner_flips_the_area() {
-+        let a1_b4 = RangeRef::new(CellRef::new(0, 0), CellRef::new(3, 1));
-+        // The top-left handle dragged below and right of B4: the fixed corner is now the start.
-+        assert_eq!(handle_range(a1_b4, true, CellRef::new(6, 4)).a1(), "B4:E7");
 +    }
 +}
 diff --git a/crates/ui-egui/src/phone/list.rs b/crates/ui-egui/src/phone/list.rs
@@ -11159,10 +11198,10 @@ index 00000000..14c1e9c3
 +}
 diff --git a/crates/ui-egui/tests/it/phone_touch.rs b/crates/ui-egui/tests/it/phone_touch.rs
 new file mode 100644
-index 00000000..4aeb3b21
+index 00000000..0bea71df
 --- /dev/null
 +++ b/crates/ui-egui/tests/it/phone_touch.rs
-@@ -0,0 +1,272 @@
+@@ -0,0 +1,278 @@
 +//! The phone's touch selection: the action bar that a long press opens runs its commands, and its
 +//! dialog entries open the dialogs.
 +
@@ -11260,7 +11299,13 @@ index 00000000..4aeb3b21
 +    cell_rect(h, cell).center()
 +}
 +
-+/// The centre of `cell`'s bottom-right handle dot: a handle radius (6 pt) diagonally past the corner.
++/// The centre of `cell`'s top-left handle dot, which resizes the selection: a handle radius (6 pt)
++/// diagonally before the corner.
++fn top_left_dot(h: &egui_kittest::Harness<'static, SheetApp>, cell: &str) -> egui::Pos2 {
++    cell_rect(h, cell).left_top() - vec2(6.0, 6.0)
++}
++
++/// The centre of `cell`'s bottom-right handle, which fills: a handle radius (6 pt) diagonally past the corner.
 +fn bottom_right_dot(h: &egui_kittest::Harness<'static, SheetApp>, cell: &str) -> egui::Pos2 {
 +    cell_rect(h, cell).right_bottom() + vec2(6.0, 6.0)
 +}
@@ -11320,8 +11365,8 @@ index 00000000..4aeb3b21
 +    let mut h = harness(|_| {});
 +    let at = cell_centre(&h, "B2");
 +    tap(&mut h, at);
-+    // Press on B2's bottom-right handle dot and move well past the drag threshold, in one step, to D4.
-+    let corner = bottom_right_dot(&h, "B2");
++    // Press on B2's top-left handle dot and move well past the drag threshold, in one step, to D4.
++    let corner = top_left_dot(&h, "B2");
 +    let to = cell_centre(&h, "D4");
 +    h.input_mut().events.push(Event::PointerMoved(corner));
 +    h.run_steps(2);
@@ -11383,10 +11428,10 @@ index 00000000..4aeb3b21
 +#[test]
 +fn a_drag_from_a_handle_extends_the_selection_to_the_cell() {
 +    let mut h = harness(|_| {});
-+    let a1 = cell_centre(&h, "A1");
-+    tap(&mut h, a1);
-+    let corner = bottom_right_dot(&h, "A1");
-+    let to = cell_centre(&h, "C3");
++    let c3 = cell_centre(&h, "C3");
++    tap(&mut h, c3);
++    let corner = top_left_dot(&h, "C3");
++    let to = cell_centre(&h, "A1");
 +    h.input_mut().events.push(Event::PointerMoved(corner));
 +    h.run_steps(2);
 +    h.input_mut().events.push(Event::PointerButton { pos: corner, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
@@ -11395,7 +11440,7 @@ index 00000000..4aeb3b21
 +    h.run_steps(3);
 +    h.input_mut().events.push(Event::PointerButton { pos: to, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
 +    h.run_steps(4);
-+    assert_eq!(h.state().session.active().unwrap().selection.current().a1(), "A1:C3", "the drag extends the selection to C3");
++    assert_eq!(h.state().session.active().unwrap().selection.current().a1(), "A1:C3", "the drag extends the selection to A1");
 +}
 +
 +#[test]
@@ -11437,17 +11482,16 @@ index 00000000..4aeb3b21
 +}
 diff --git a/crates/ui-egui/tests/it/phone_touch_editing.rs b/crates/ui-egui/tests/it/phone_touch_editing.rs
 new file mode 100644
-index 00000000..800f1cee
+index 00000000..4ed5c99f
 --- /dev/null
 +++ b/crates/ui-egui/tests/it/phone_touch_editing.rs
-@@ -0,0 +1,316 @@
+@@ -0,0 +1,341 @@
 +//! Editing with one finger on the phone: a drag from the edge of a selected column's or row's heading
-+//! resizes it, a drag over the cells while a formula is written points at a range, and the action
-+//! bar's Fill turns the selection's bottom-right handle into a fill handle. None of them pans the grid,
++//! resizes it, a drag over the cells while a formula is written points at a range, and a drag of the
++//! selection's bottom-right handle fills from it, as a spreadsheet's fill handle does. None of them pans the grid,
 +//! while a drag elsewhere on the headings still does.
 +
 +use egui::{Event, Modifiers, PointerButton, Pos2, TouchDeviceId, TouchId, TouchPhase, vec2};
-+use egui_kittest::kittest::Queryable;
 +use gridcraft_engine::Session;
 +use gridcraft_engine::core::{CellRef, Value};
 +use gridcraft_ui_egui::{SheetApp, grid::Geo};
@@ -11636,19 +11680,12 @@ index 00000000..800f1cee
 +    assert_eq!(scroll(&h), scroll0, "the grid did not pan");
 +}
 +
-+/// The action bar's Fill, tapped with A1 (holding `=1+1`) selected, on a tablet held upright in the
-+/// phone layout (its bar has room for Fill beside the clipboard actions).
-+fn fill_armed_on_a1() -> Harness {
-+    let mut h = harness_sized(
-+        |s| {
-+            s.execute("cell.set", json!({"cell": "A1", "input": "=1+1"})).unwrap();
-+            s.execute("selection.set", json!({"range": "A1"})).unwrap();
-+        },
-+        egui::vec2(560.0, 760.0),
-+    );
-+    gridcraft_ui_egui::open_phone_sheet(&h.ctx, "actionbar");
-+    h.run_steps(4);
-+    h.get_all_by_label("Fill").last().expect("action bar fill").click();
++/// A1 holding `=1+1`, selected.
++fn formula_in_a1() -> Harness {
++    let mut h = harness(|s| {
++        s.execute("cell.set", json!({"cell": "A1", "input": "=1+1"})).unwrap();
++        s.execute("selection.set", json!({"range": "A1"})).unwrap();
++    });
 +    h.run_steps(4);
 +    h
 +}
@@ -11659,8 +11696,8 @@ index 00000000..800f1cee
 +}
 +
 +#[test]
-+fn fill_then_a_drag_of_the_square_copies_the_formula_down() {
-+    let mut h = fill_armed_on_a1();
++fn a_drag_of_the_bottom_right_square_copies_the_formula_down() {
++    let mut h = formula_in_a1();
 +    let scroll0 = scroll(&h);
 +    let (from, to) = (bottom_right_handle(&h, "A1"), cell_rect(&h, "A4").center());
 +    drag(&mut h, from, to);
@@ -11673,7 +11710,7 @@ index 00000000..800f1cee
 +
 +#[test]
 +fn a_fill_drag_held_at_the_bottom_edge_scrolls_and_fills_past_the_first_screen() {
-+    let mut h = fill_armed_on_a1();
++    let mut h = formula_in_a1();
 +    let g = geo(&h);
 +    let first_screen = {
 +        let app = h.state();
@@ -11703,7 +11740,7 @@ index 00000000..800f1cee
 +
 +#[test]
 +fn a_second_finger_cancels_a_fill_drag() {
-+    let mut h = fill_armed_on_a1();
++    let mut h = formula_in_a1();
 +    let (from, to) = (bottom_right_handle(&h, "A1"), cell_rect(&h, "A4").center());
 +    h.input_mut().events.push(Event::PointerMoved(from));
 +    h.run_steps(1);
@@ -11734,17 +11771,18 @@ index 00000000..800f1cee
 +}
 +
 +#[test]
-+fn fill_ends_after_one_fill_and_the_handle_resizes_the_selection_again() {
-+    let mut h = fill_armed_on_a1();
++fn the_square_fills_again_after_a_fill() {
++    let mut h = formula_in_a1();
 +    let (from, to) = (bottom_right_handle(&h, "A1"), cell_rect(&h, "A2").center());
 +    drag(&mut h, from, to);
 +    assert_eq!(value(&h, "A2"), Value::Number(2.0));
 +    let sel = h.state().session.active().unwrap().selection.current().a1();
 +    let end = sel.rsplit(':').next().unwrap().to_string();
-+    let (from, to) = (bottom_right_handle(&h, &end), cell_rect(&h, "B5").center());
++    let (from, to) = (bottom_right_handle(&h, &end), cell_rect(&h, "A4").center());
 +    drag(&mut h, from, to);
-+    assert_eq!(value(&h, "B5"), Value::Empty, "a second drag fills nothing");
-+    assert_eq!(h.state().session.active().unwrap().selection.current().a1(), "A1:B5", "it extends the selection");
++    for cell in ["A3", "A4"] {
++        assert_eq!(value(&h, cell), Value::Number(2.0), "a second drag fills {cell} too");
++    }
 +}
 +
 +#[test]
@@ -11756,6 +11794,38 @@ index 00000000..800f1cee
 +    };
 +    let (phone, desktop) = (width(egui::vec2(412.0, 915.0)), width(egui::vec2(1280.0, 800.0)));
 +    assert!((phone / desktop - gridcraft_ui_egui::grid::PHONE_CELL_SCALE).abs() < 0.01, "phone {phone} vs desktop {desktop}");
++}
++
++#[test]
++fn a_top_left_dot_drag_held_at_the_bottom_edge_scrolls_and_extends_past_the_first_screen() {
++    let mut h = harness(select("B2"));
++    let g = geo(&h);
++    let first_screen = {
++        let app = h.state();
++        let sh = app.session.active().unwrap().wb.active().unwrap();
++        g.cell_at(sh, Pos2::new(g.cells.left() + 2.0, g.cells.bottom() - 2.0)).row
++    };
++    // B2's top-left dot, dragged past B2 to the bottom edge: B2 stays the fixed corner.
++    let from = cell_rect(&h, "B2").left_top() - vec2(6.0, 6.0);
++    let edge = Pos2::new(cell_rect(&h, "B2").center().x, g.cells.bottom() - 4.0);
++    h.input_mut().events.push(Event::PointerMoved(from));
++    h.run_steps(1);
++    touch(&mut h, TouchPhase::Start, from);
++    h.run_steps(2);
++    for i in 1..=10 {
++        touch(&mut h, TouchPhase::Move, from + (edge - from) * (i as f32 / 10.0));
++        h.run_steps(1);
++    }
++    // Held at the edge: the grid scrolls on, also once B2 has scrolled out of view.
++    for _ in 0..30 {
++        touch(&mut h, TouchPhase::Move, edge);
++        h.run_steps(1);
++    }
++    touch(&mut h, TouchPhase::End, edge);
++    h.run_steps(4);
++    let sel = h.state().session.active().unwrap().selection.current();
++    assert_eq!(sel.start.a1(), "B2", "B2 stays the fixed corner");
++    assert!(sel.end.row > first_screen + 5, "the selection {} reaches past the first screen (row {})", sel.a1(), first_screen + 1);
 +}
 diff --git a/crates/ui-egui/tests/it/phone_touch_targets.rs b/crates/ui-egui/tests/it/phone_touch_targets.rs
 new file mode 100644
@@ -12461,7 +12531,7 @@ index 00000000..29dfb92e
 +}
 diff --git a/packaging/android-native/app/src/main/AndroidManifest.xml b/packaging/android-native/app/src/main/AndroidManifest.xml
 new file mode 100755
-index 00000000..cc9f6c22
+index 00000000..bbf55a4b
 --- /dev/null
 +++ b/packaging/android-native/app/src/main/AndroidManifest.xml
 @@ -0,0 +1,78 @@
@@ -12471,7 +12541,7 @@ index 00000000..cc9f6c22
 +    <application
 +        android:icon="@mipmap/ic_launcher"
 +        android:roundIcon="@mipmap/ic_launcher_round"
-+        android:label="Custom GridCraft"
++        android:label="GridCraft Android"
 +        android:supportsRtl="true"
 +        android:theme="@style/Theme.AppCompat.Light.NoActionBar">
 +        <!-- singleTask: one instance (one native UI loop per process). A workbook opened from another app

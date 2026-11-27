@@ -59,12 +59,15 @@ All ports are MIT or Apache-2.0, like the apps.
   page render key and options, Android system fonts), about 330 lines, from the same port.
 - `gridcraft/android.patch`, `deckcraft/android.patch`: Murdock011's ports as one patch over the
   upstream v0.19.1 release, plus release signing and the upstream version in the Gradle app.
+  Each app is labelled "<App> Android" on the device (WordCraft Android, GridCraft Android,
+  DeckCraft Android).
   GridCraft's patch also has touch fixes made here, with tests in
   `crates/ui-egui/tests/it/phone_touch_editing.rs`:
   - select a column or row by its heading, then drag the line at its edge with a finger to resize
     it (the sheet used to pan); a drag elsewhere on the headings still pans;
-  - *Fill* in the long-press bar turns the selection's corner handle into a fill handle: drag it to
-    copy a formula or continue a series;
+  - the square at the selection's bottom-right corner is a fill handle, as in a desktop
+    spreadsheet: drag it to copy a formula or continue a series; the dot at the top-left corner
+    resizes the selection, also past the opposite corner;
   - while a formula is being written, a drag over the cells picks the range (`A1:A3`);
   - a successful save shows a short message instead of a box to close;
   - the long-press bar shows as many actions as fit on the screen;
@@ -86,7 +89,7 @@ does, for each app:
 1. reads the app's latest official release and stops if it is already built here;
 2. checks out that release and runs `<app>/build.sh`, which applies the app's Android changes and
    builds the signed arm64 APK (WordCraft also runs its bridge and app unit tests);
-3. publishes it as release `<app>-vX.Y.Z` (a run with *publish* off keeps the APK as a workflow
+3. publishes it as release `<app>-android-vX.Y.Z`, titled "<App> Android vX.Y.Z" (a run with *publish* off keeps the APK as a workflow
    artifact instead).
 
 If an upstream release breaks a patch, that app's run fails and has to be fixed by hand. GridCraft
@@ -95,7 +98,8 @@ and DeckCraft change their interfaces often, so their patches are the likeliest 
 ## Installing
 
 With [Obtainium](https://github.com/ImranR98/Obtainium): add this repository's URL once per app and
-filter release titles with the regular expression `^WordCraft`, `^GridCraft` or `^DeckCraft`.
+filter release titles with the regular expression `^WordCraft Android`, `^GridCraft Android` or
+`^DeckCraft Android`.
 
 ## Signing
 

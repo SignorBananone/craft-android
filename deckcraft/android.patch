@@ -7713,7 +7713,7 @@ index 00000000..62ab700d
 +    <application
 +        android:icon="@mipmap/ic_launcher"
 +        android:roundIcon="@mipmap/ic_launcher_round"
-+        android:label="Custom DeckCraft"
++        android:label="DeckCraft Android"
 +        android:supportsRtl="true"
 +        android:theme="@style/Theme.AppCompat.Light.NoActionBar">
 +        <!-- singleTask: one instance (one native UI loop per process). A workbook opened from another app

@@ -1,6 +1,6 @@
 # Builds WordCraft, GridCraft and DeckCraft for Android from their latest official storytold
 # releases, once a week or by hand, and publishes each signed APK as a release of this repository
-# (tag <app>-vX.Y.Z). An app whose upstream has no new release since its last build is skipped.
+# (tag <app>-android-vX.Y.Z). An app whose upstream has no new release since its last build is skipped.
 # Each app's own steps live in <app>/build.sh.
 name: build
 
@@ -64,13 +64,13 @@ jobs:
           tag="${INPUT_TAG:-$(gh release view -R "$UPSTREAM" --json tagName -q .tagName)}"
           [[ "$tag" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { echo "unexpected tag: $tag"; exit 1; }
           # Builds of this tag already released here: each rebuild gets the next build number.
-          rev=$(gh release list -R "$GITHUB_REPOSITORY" --limit 200 --json tagName -q '.[].tagName' | grep -c "^$APP-$tag\(-r[0-9]*\)\?$" || true)
+          rev=$(gh release list -R "$GITHUB_REPOSITORY" --limit 200 --json tagName -q '.[].tagName' | grep -c "^$APP-android-$tag\(-r[0-9]*\)\?$" || true)
           # The scheduled run has no inputs: it publishes. A test build is never skipped.
           if [ "$rev" -gt 0 ] && [ "${REBUILD:-}" != "true" ] && [ "${PUBLISH:-}" != "false" ]; then
-            echo "$APP-$tag already released, nothing to do"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+            echo "$APP-android-$tag already released, nothing to do"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           code=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 10000 + BASH_REMATCH[3] * 100 + rev ))
-          release="$APP-$tag"; [ "$rev" -gt 0 ] && release="$release-r$rev"
+          release="$APP-android-$tag"; [ "$rev" -gt 0 ] && release="$release-r$rev"
           { echo "skip=false"; echo "tag=$tag"; echo "name=${tag#v}"; echo "code=$code"; echo "release=$release"; } >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -108,7 +108,7 @@ jobs:
           set -euo pipefail
           [ -n "$KEYSTORE_B64" ] || { echo "secret ANDROID_KEYSTORE_B64 missing"; exit 1; }
           export KEYSTORE="$RUNNER_TEMP/release.p12" UP="$GITHUB_WORKSPACE/upstream" OVERLAY="$GITHUB_WORKSPACE/overlay"
-          export APK_OUT="$RUNNER_TEMP/$APP-${{ steps.pick.outputs.tag }}-arm64.apk"
+          export APK_OUT="$RUNNER_TEMP/$APP-android-${{ steps.pick.outputs.tag }}-arm64.apk"
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$KEYSTORE"
           trap 'rm -f "$KEYSTORE"' EXIT
           bash "$OVERLAY/$APP/build.sh"
@@ -118,8 +118,8 @@ jobs:
         if: steps.pick.outputs.skip == 'false' && inputs.publish == false
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.app }}-test-apk
-          path: ${{ runner.temp }}/${{ matrix.app }}-${{ steps.pick.outputs.tag }}-arm64.apk
+          name: ${{ matrix.app }}-android-test-apk
+          path: ${{ runner.temp }}/${{ matrix.app }}-android-${{ steps.pick.outputs.tag }}-arm64.apk
           retention-days: 7
 
       - name: Publish the release
@@ -130,10 +130,10 @@ jobs:
           PORT: ${{ matrix.port }}
         run: |
           set -euo pipefail
-          apk="$RUNNER_TEMP/$APP-$TAG-arm64.apk"
+          apk="$RUNNER_TEMP/$APP-android-$TAG-arm64.apk"
           (cd "$RUNNER_TEMP" && sha256sum "${apk##*/}") | tee "$apk.sha256"
           cat > "$RUNNER_TEMP/notes.md" <<NOTES
           Unofficial build for personal use only, from [$UPSTREAM $TAG](https://github.com/$UPSTREAM/releases/tag/$TAG) with $PORT's Android port, adapted with the help of an LLM. Provided as is, without warranty and without liability for malfunctions or damage: see the README.
           NOTES
           gh release create "${{ steps.pick.outputs.release }}" "$apk" "$apk.sha256" -R "$GITHUB_REPOSITORY" \
-            --title "$TITLE $TAG (Android)" --notes-file "$RUNNER_TEMP/notes.md"
+            --title "$TITLE Android $TAG" --notes-file "$RUNNER_TEMP/notes.md"
