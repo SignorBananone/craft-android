@@ -23,6 +23,8 @@ struct App {
     /// `Session::clipboard_rev` last handed to Android, so a copy is reported once.
     clip_sent: u64,
     keys: PageKeys,
+    /// The folder Options › Import dictionary copies Hunspell files to, searched first.
+    dictionaries: Option<std::path::PathBuf>,
 }
 
 /// The content keys of one layout's pages. Hashing a page formats every border and fill, which
@@ -81,6 +83,7 @@ fn dispatch(slot: &mut Option<App>, method: &str, p: &Value) -> Result<Value, St
         "paste" => paste(app, p),
         "ime.deleteSurrounding" => Ok(ime_delete(app, p)),
         "markSaved" => mark_saved(app, p),
+        "proofing" => Ok(proofing(app, p)),
         "recovery.tick" => {
             app.session.recovery_tick();
             Ok(json!({"busy": app.session.recovery_busy(), "error": app.session.recovery_error()}))
@@ -103,13 +106,24 @@ fn init(slot: &mut Option<App>, p: &Value) -> Result<Value, String> {
         session.system_region = region;
         // The app's Dark mode setting; View > Switch Modes changes the page after this, for the session.
         session.view.dark_mode = p.get("dark").and_then(Value::as_bool) == Some(true);
+        let mut dictionaries = None;
         if let Some(dir) = p.get("filesDir").and_then(Value::as_str) {
+            let dir = std::path::Path::new(dir);
             // Kotlin asks for a tick every few seconds, so the wakeup has nothing to do.
-            if let Err(e) = session.enable_recovery(std::path::Path::new(dir).join("recovery"), std::sync::Arc::new(|| {})) {
+            if let Err(e) = session.enable_recovery(dir.join("recovery"), std::sync::Arc::new(|| {})) {
                 session.status = format!("Recovery is off: {e}");
             }
+            // Add to Dictionary keeps its words across restarts.
+            let words = dir.join("custom.dic");
+            wordcraft_engine::proof::load_user_dictionary(&words);
+            session.user_dict_path = Some(words);
+            let folder = dir.join("dictionaries");
+            if std::fs::create_dir_all(&folder).is_ok() {
+                wordcraft_engine::proof::set_dictionaries_folder(Some(folder.clone()));
+                dictionaries = Some(folder);
+            }
         }
-        *slot = Some(App { session, clip_sent: 0, keys: PageKeys::default() });
+        *slot = Some(App { session, clip_sent: 0, keys: PageKeys::default(), dictionaries });
     }
     let app = slot.as_mut().ok_or("init failed")?;
     // `fresh`: this call made the session. A recreated activity finds the old one, whose documents are open and not to be offered again.
@@ -260,6 +274,28 @@ fn ime_delete(app: &mut App, p: &Value) -> Value {
     edit_reply(app, result)
 }
 
+/// The app's proofing settings, kept by Kotlin and sent after `init` and on each change:
+/// `language` the language new documents are written in (a tag, or null for the device's
+/// `locale`), `alsoEnglish` accept English words in other languages' text, `reload` read the
+/// imported dictionaries again.
+fn proofing(app: &mut App, p: &Value) -> Value {
+    let s = &mut app.session;
+    if let Some(l) = p.get("language") {
+        s.prefs.default_language = l.as_str().and_then(wordcraft_engine::proof::lang::normalize_tag);
+        // The setting changes what the editing language is, so it is worked out afresh.
+        s.editing_lang = None;
+        s.set_editing_language(p.get("locale").and_then(Value::as_str));
+    }
+    if let Some(b) = p.get("alsoEnglish").and_then(Value::as_bool) {
+        wordcraft_engine::layout::para::set_also_english(b);
+    }
+    if p.get("reload").and_then(Value::as_bool) == Some(true) {
+        wordcraft_engine::proof::set_dictionaries_folder(app.dictionaries.clone());
+    }
+    app.session.relayout();
+    edit_reply(app, Ok(Value::Null))
+}
+
 fn ext_of(name: &str) -> String {
     name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
 }
@@ -336,6 +372,24 @@ mod tests {
         let out: Value = serde_json::from_str(&call(method, &params.to_string())).unwrap();
         assert!(out.get("error").is_none(), "{method} failed: {out}");
         out["ok"].clone()
+    }
+
+    /// The language setting decides what a blank document is written in: the device's
+    /// language by default, a chosen one when set.
+    #[test]
+    fn proofing_language_sets_a_blank_documents_language() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let lang = || lock().as_ref().and_then(|a| a.session.doc.styles.default_chr.lang.clone());
+        ok("init", json!({"reset": true, "locale": "it-IT"}));
+        ok("proofing", json!({"language": null, "locale": "it-IT"}));
+        assert_eq!(lang().as_deref(), Some("it-IT"));
+        ok("proofing", json!({"language": "en-GB", "locale": "it-IT"}));
+        assert_eq!(lang().as_deref(), Some("en-GB"));
+        ok("proofing", json!({"language": null, "locale": "it-IT"}));
+        assert_eq!(lang().as_deref(), Some("it-IT"));
+        // The settings Kotlin sends at every start are not edits.
+        let r = ok("run", json!({"id": "file.options", "params": {"checkSpelling": true, "markGrammar": false}}));
+        assert_eq!(r["view"]["dirty"], false);
     }
 
     #[test]

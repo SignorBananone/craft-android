@@ -36,7 +36,10 @@ private object NoRestart
  * The document: pages in a vertical stack, drawn from engine rasters, with the caret, selection
  * and input on top (A4, A5). Page geometry from the engine is in points; [zoom] is px per point.
  */
-class DocumentView(context: Context, private val engine: Engine, internal val scope: CoroutineScope) : View(context) {
+/** [onIssue]: a tap landed on a word proofing marks; it gets the engine's `review.suggestions` answer. */
+class DocumentView(
+    context: Context, private val engine: Engine, internal val scope: CoroutineScope, private val onIssue: (JSONObject) -> Unit = {},
+) : View(context) {
     private val density = resources.displayMetrics.density
     private val gap = 16 * density
     private var state: ViewState? = null
@@ -529,6 +532,8 @@ class DocumentView(context: Context, private val engine: Engine, internal val sc
             placeAt(p.first, p.second, p.third)
             requestFocus()
             context.getSystemService(InputMethodManager::class.java)?.showSoftInput(this@DocumentView, 0)
+            // Queued after the caret move, so it asks about the word just tapped.
+            scope.launch { (engine.runAwait("review.suggestions")?.opt("result") as? JSONObject)?.let(onIssue) }
             return true
         }
         override fun onDoubleTap(e: MotionEvent): Boolean {

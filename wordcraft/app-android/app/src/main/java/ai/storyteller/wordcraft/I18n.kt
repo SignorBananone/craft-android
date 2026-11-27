@@ -18,8 +18,8 @@ object I18n {
         val dir = candidates(locale).firstOrNull { it in have }
         rows = dir?.let { d ->
             HashMap<String, String>().also { m ->
-                // The app's rows win over the shared ones, as craft-i18n's lookup does.
-                for (f in listOf("common.tsv", "wordcraft.tsv")) runCatching { parse(assets.open("i18n/$d/$f").bufferedReader().readText(), m) }
+                // The app's rows win over the shared ones, as craft-i18n's lookup does; the Android-only rows (this repository's) last.
+                for (f in listOf("common.tsv", "wordcraft.tsv", "android.tsv")) runCatching { parse(assets.open("i18n/$d/$f").bufferedReader().readText(), m) }
             }
         } ?: emptyMap()
     }

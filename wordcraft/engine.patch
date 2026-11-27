@@ -319,6 +319,85 @@ index 6178d9ce..6051f24e 100644
  /// The whole layout.
  #[derive(Clone, Debug, Default)]
  pub struct DocLayout {
+diff --git a/crates/layout/src/para.rs b/crates/layout/src/para.rs
+index 44bc2f6f..c7e28984 100644
+--- a/crates/layout/src/para.rs
++++ b/crates/layout/src/para.rs
+@@ -43,7 +43,7 @@ pub use model::{CellText, ClKind, Cluster, Enclosed, Glyph, Label, LabelRun, Lin
+ pub use paragraph::layout_para;
+ #[cfg(test)]
+ pub(crate) use paragraph::word_widths;
+-pub use proof::{ProofRun, is_list_item, paragraph_issues, proof_runs, proof_text};
++pub use proof::{ProofRun, is_list_item, paragraph_issues, proof_runs, proof_text, set_also_english};
+ 
+ /// A laid-out paragraph.
+ #[derive(Clone, Debug)]
+diff --git a/crates/layout/src/para/proof.rs b/crates/layout/src/para/proof.rs
+index 0b979419..7a5df67a 100644
+--- a/crates/layout/src/para/proof.rs
++++ b/crates/layout/src/para/proof.rs
+@@ -1,5 +1,15 @@
+ use super::{CharProps, Document, Paragraph, ResolvedChar};
+ 
++/// Accept a word that English spells correctly in text of any other language too: a host
++/// setting (WordCraft Android's Options › "Also accept English words"), off by default. Laid
++/// out text is checked again only after a relayout.
++static ALSO_ENGLISH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++/// Turn [`ALSO_ENGLISH`] on or off.
++pub fn set_also_english(on: bool) {
++    ALSO_ENGLISH.store(on, std::sync::atomic::Ordering::Relaxed);
++}
++
+ /// One run's proofing: its bytes in the paragraph, its language (`w:lang`, resolved through the
+ /// styles: the document default, paragraph and character styles, direct formatting) and whether
+ /// it is left unchecked ("Do not check spelling or grammar", hidden text, hyperlinks).
+@@ -47,13 +57,25 @@ pub fn paragraph_issues(
+     let text = proof_text(p);
+     let spans: Vec<(std::ops::Range<usize>, wordcraft_proof::ProofLang)> = runs.iter().map(|r| (r.range.clone(), r.lang)).collect();
+     let skipped = skipped_ranges(runs);
+-    let issues = wordcraft_proof::check_text_with(&text, &spans, spelling, grammar, list_item);
++    let mut issues = wordcraft_proof::check_text_with(&text, &spans, spelling, grammar, list_item);
++    if ALSO_ENGLISH.load(std::sync::atomic::Ordering::Relaxed) {
++        drop_english_words(&mut issues, &text, spelling);
++    }
+     if skipped.is_empty() {
+         return issues;
+     }
+     issues.into_iter().filter(|i| !overlaps(&skipped, i.start, i.end)).collect()
+ }
+ 
++/// Drop the spelling issues of words English spells correctly ([`ALSO_ENGLISH`]).
++fn drop_english_words(issues: &mut Vec<wordcraft_proof::Issue>, text: &str, spelling: &wordcraft_proof::Options) {
++    issues.retain(|i| {
++        i.kind != wordcraft_proof::IssueKind::Spelling
++            || i.lang.is_english()
++            || !text.get(i.start..i.end).is_some_and(|w| wordcraft_proof::is_correct_in_with(w, wordcraft_proof::ProofLang::En, spelling))
++    });
++}
++
+ /// The byte ranges of the runs left unchecked, in order, those that overlap merged: their
+ /// starts and ends both rise, so [`overlaps`] finds an issue's by binary search instead of
+ /// looking at every run for every issue.
+@@ -152,4 +174,18 @@ mod tests {
+         }
+         assert!(skipped_ranges(&[run(0..5, false)]).is_empty());
+     }
++
++    /// With English also accepted, an English word in Italian text loses its spelling mark; a
++    /// word English doesn't know, and a grammar issue, keep theirs.
++    #[test]
++    fn also_english_drops_only_english_spelling_issues() {
++        let it = wordcraft_proof::ProofLang::from_tag(Some("it-IT"));
++        let issue =
++            |start: usize, end: usize, kind| wordcraft_proof::Issue { start, end, kind, message: String::new(), suggestions: Vec::new(), lang: it };
++        let text = "ciao house xqzvw";
++        let spelling = wordcraft_proof::IssueKind::Spelling;
++        let mut issues = vec![issue(5, 10, spelling), issue(11, 16, spelling), issue(5, 10, wordcraft_proof::IssueKind::Grammar)];
++        drop_english_words(&mut issues, text, &wordcraft_proof::Options::default());
++        assert_eq!(issues.iter().map(|i| (i.start, i.kind)).collect::<Vec<_>>(), vec![(11, spelling), (5, wordcraft_proof::IssueKind::Grammar)]);
++    }
+ }
 diff --git a/xtask/src/layers.rs b/xtask/src/layers.rs
 index 31b694ee..bea83046 100644
 --- a/xtask/src/layers.rs

@@ -54,9 +54,18 @@ All ports are MIT or Apache-2.0, like the apps.
     pale tint does not);
   - the interface follows the device language with craft-i18n's catalogs (`I18n.kt`), which the
     build bundles for every language; text without a translation stays in English;
-  - a bridge test for Bold at a bare caret; `smoke.sh` (emulator) removed.
+  - a bridge test for Bold at a bare caret; `smoke.sh` (emulator) removed;
+  - *File › Options…* (`Options.kt`), a full-screen page for touch: the proofing switches, the
+    language new documents are written in (the device's by default) with a button to use it for
+    the open document, "Also accept English words" (on by default on a device not in English),
+    and Hunspell dictionaries imported from `.aff`/`.dic` files picked together (none is bundled:
+    English is built in, other languages' dictionaries are mostly GPL);
+  - a tap on a word marked by proofing lists its suggestions, Add to Dictionary and Ignore All;
+    added words are kept across restarts;
+  - Italian strings the craft-i18n catalogs lack, in `assets/i18n/it/android.tsv`.
 - `wordcraft/engine.patch`: the engine additions the app needs (pen toggle, clipboard counter,
-  page render key and options, Android system fonts), about 330 lines, from the same port.
+  page render key and options, Android system fonts), about 330 lines, from the same port, plus
+  the "Also accept English words" filter in `crates/layout/src/para/proof.rs`.
 - `gridcraft/android.patch`, `deckcraft/android.patch`: Murdock011's ports as one patch over the
   upstream v0.19.1 release, plus release signing and the upstream version in the Gradle app.
   Each app is labelled "<App> Android" on the device (WordCraft Android, GridCraft Android,

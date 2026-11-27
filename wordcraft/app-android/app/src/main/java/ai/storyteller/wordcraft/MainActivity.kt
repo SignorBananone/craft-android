@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
+import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -64,6 +65,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.io.FileNotFoundException
 import java.util.Locale
 import kotlin.coroutines.resume
@@ -76,6 +78,12 @@ class MainActivity : ComponentActivity() {
     /** The Dark mode setting: the app's colours, and the page through `view.darkMode`. Until the user sets it, it follows the system. */
     private var dark by mutableStateOf(false)
     private var commands by mutableStateOf<JSONObject?>(null)
+    /** File › Options is on screen in place of the document. */
+    private var optionsOpen by mutableStateOf(false)
+    private var proofing by mutableStateOf(Proofing())
+    /** Where Import dictionary copies Hunspell files; the bridge searches it first. */
+    private val dictionaryDir by lazy { File(filesDir, "dictionaries") }
+    private var dictionaries by mutableStateOf(emptyList<String>())
     private var doc by mutableStateOf<DocumentView?>(null)
     /** The label of the ribbon command in flight, empty otherwise: the name in "isn't on the tablet yet" when it only asks for a dialog. */
     private var lastCommandLabel = ""
@@ -96,12 +104,16 @@ class MainActivity : ComponentActivity() {
     // A generic type: a provider keeps the extension the user types (with the docx type it adds ".docx": "a.txt" becomes "a.txt.docx").
     private val saveAsPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { picked?.complete(it) }
     private val pdfPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { picked?.complete(it) }
+    private var pickedMany: CompletableDeferred<List<Uri>>? = null
+    private val dictionaryPicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { pickedMany?.complete(it) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Recreated on a language change (configChanges has no `locale`), so this follows the device.
         I18n.load(assets, resources.configuration.locales[0])
         dark = settings.getBoolean("dark", resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES)
+        proofing = Proofing.load(settings, Locale.getDefault())
+        dictionaries = importedDictionaries(dictionaryDir)
         applyBars()
         // Collect before init: events wait in the engine's channel, but start the collector first anyway.
         lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -115,6 +127,7 @@ class MainActivity : ComponentActivity() {
         }
         launchFlow {
             val fresh = engine.init(filesDir.path, Locale.getDefault().toLanguageTag(), intent?.getBooleanExtra("sample", false) == true, dark)?.optBoolean("fresh", true) ?: true
+            applyProofing()
             commands = engine.callAwait("commands")
             ready.complete(Unit)
             // The engine finds earlier copies on a worker (busy from the start until the scan lands), so wait, then ask.
@@ -136,6 +149,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
                 val view by engine.view.collectAsState()
+                Box(Modifier.fillMaxSize()) {
                 // Edge to edge on every API level (Android 15 forces it): the surface fills the screen, so its colour shows behind the bars and the keyboard; the column pads for them, cutout and keyboard, so the page area ends above the keyboard.
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceVariant) {
                     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -145,10 +159,24 @@ class MainActivity : ComponentActivity() {
                             trailing = { Text((view?.title ?: "") + if (view?.dirty == true) " •" else "", fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         )
                         AndroidView(
-                            factory = { DocumentView(it, engine, lifecycleScope).also { v -> doc = v } },
+                            factory = { DocumentView(it, engine, lifecycleScope) { issue -> showIssue(issue) }.also { v -> doc = v } },
                             update = { it.setBackdrop(dark); it.update(view) }, modifier = Modifier.weight(1f).fillMaxWidth(),
                         )
                     }
+                }
+                // Over the document, which stays composed: its view, zoom and keyboard link survive.
+                if (optionsOpen) Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                    Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                        OptionsScreen(
+                            proofing, Locale.getDefault().getDisplayLanguage(Locale.getDefault()).replaceFirstChar { it.titlecase(Locale.getDefault()) }, dictionaries,
+                            onChange = { chooseProofing(it) },
+                            onApplyToDocument = { languageForOpenDocument() },
+                            onImport = { launchFlow { importDictionary() } },
+                            onRemove = { removeDictionary(it) },
+                            onClose = { optionsOpen = false },
+                        )
+                    }
+                }
                 }
             }
         }
@@ -167,6 +195,93 @@ class MainActivity : ComponentActivity() {
         settings.edit().putBoolean("dark", on).apply()
         applyBars()
         engine.run("view.darkMode", JSONObject().put("value", on))
+    }
+
+    // ---- options ----------------------------------------------------------------------------------
+
+    /** Options over the document, with the keyboard put away so the whole page shows. */
+    private fun openOptions() {
+        getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(window.decorView.windowToken, 0)
+        optionsOpen = true
+    }
+
+    /** Send the proofing settings to the engine ([reload]: read the imported dictionaries again). */
+    private suspend fun applyProofing(reload: Boolean = false) {
+        val p = proofing
+        engine.runAwait("file.options", JSONObject().put("checkSpelling", p.checkSpelling).put("markGrammar", p.markGrammar)
+            .put("ignoreUppercase", p.ignoreUppercase).put("ignoreNumbers", p.ignoreNumbers).put("ignoreInternet", p.ignoreInternet))
+        engine.callAwait("proofing", JSONObject().put("language", p.language ?: JSONObject.NULL).put("locale", Locale.getDefault().toLanguageTag())
+            .put("alsoEnglish", p.alsoEnglish).put("reload", reload))
+    }
+
+    private fun chooseProofing(p: Proofing) {
+        proofing = p
+        p.save(settings.edit()).apply()
+        lifecycleScope.launch { applyProofing() }
+    }
+
+    /** The open document's text all in the chosen language (one undo step). */
+    private fun languageForOpenDocument() {
+        val tag = proofing.language ?: Locale.getDefault().toLanguageTag()
+        lifecycleScope.launch { if (ok(engine.runAwait("review.language", JSONObject().put("lang", tag).put("scope", "document")))) toast("Done") }
+    }
+
+    /** Copy the picked `.aff` and `.dic` files into [dictionaryDir], each complete pair, and read them again. */
+    private suspend fun importDictionary() {
+        val d = CompletableDeferred<List<Uri>>()
+        pickedMany = d
+        try { dictionaryPicker.launch(arrayOf("*/*")) } catch (e: Exception) { message("Can't pick a file", e.message ?: "The file picker isn't available"); return }
+        val uris = d.await().takeIf { it.isNotEmpty() } ?: return
+        val byName = uris.associateBy { nameOf(it) }
+        val pairs = hunspellPairs(byName.keys)
+        if (pairs.isEmpty()) {
+            message("No dictionary imported", "Pick the .aff file and the .dic file of a Hunspell dictionary together (press and hold the first one, then tap the second).")
+            return
+        }
+        val failed = withContext(Dispatchers.IO) {
+            if (!dictionaryDir.isDirectory && !dictionaryDir.mkdirs()) return@withContext "The app's dictionaries folder isn't writable"
+            byName.filterKeys { it.substringAfterLast('.').lowercase() in HUNSPELL_FILE && it.substringBeforeLast('.') in pairs }.firstNotNullOfOrNull { (name, uri) ->
+                val target = File(dictionaryDir, name.substringBeforeLast('.') + "." + name.substringAfterLast('.').lowercase())
+                val tmp = File(dictionaryDir, target.name + ".part")
+                val input = try { contentResolver.openInputStream(uri) } catch (e: Exception) { null } ?: return@firstNotNullOfOrNull "\"$name\" can't be read"
+                copyStream(input, tmp, MAX_DICTIONARY_BYTES).exceptionOrNull()?.let { return@firstNotNullOfOrNull "\"$name\": ${it.message}" }
+                if (!tmp.renameTo(target)) { tmp.delete(); "\"$name\" can't be saved" } else null
+            }
+        }
+        dictionaries = importedDictionaries(dictionaryDir)
+        applyProofing(reload = true)
+        if (failed != null) message("Couldn't import the dictionary", failed) else toast("Imported")
+    }
+
+    private fun removeDictionary(base: String) {
+        listOf("aff", "dic").forEach { File(dictionaryDir, "$base.$it").delete() }
+        dictionaries = importedDictionaries(dictionaryDir)
+        lifecycleScope.launch { applyProofing(reload = true) }
+    }
+
+    /**
+     * A tap on a word the engine marks: its suggestions, then Add to Dictionary and Ignore All.
+     * A tap elsewhere in the text, or no answer, shows nothing.
+     */
+    private fun showIssue(issue: JSONObject) {
+        val word = issue.optString("text")
+        val spelling = issue.optString("kind") == "spelling"
+        val sugg = issue.optJSONArray("suggestions")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotEmpty() } }.orEmpty()
+        val actions = if (spelling) listOf("Add to Dictionary", "Ignore All").map { tr(it) } else emptyList()
+        val items = (sugg.ifEmpty { listOf(tr("(no suggestions)")) } + actions).toTypedArray()
+        val theme = if (dark) android.R.style.Theme_Material_Dialog_Alert else android.R.style.Theme_Material_Light_Dialog_Alert
+        AlertDialog.Builder(this, theme)
+            .setTitle(if (spelling) word else issue.optString("message").ifEmpty { word })
+            .setItems(items) { _, i ->
+                val action = i - maxOf(sugg.size, 1) // the actions follow the suggestions or the "(no suggestions)" line
+                when {
+                    i < sugg.size -> engine.run("review.applySuggestion", JSONObject().put("text", sugg[i]))
+                    action == 0 && spelling -> engine.run("review.addToDictionary", JSONObject().put("word", word))
+                    action == 1 && spelling -> engine.run("review.ignoreAll", JSONObject().put("word", word))
+                }
+            }
+            .setNegativeButton(tr("Cancel"), null)
+            .show()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -210,6 +325,7 @@ class MainActivity : ComponentActivity() {
                     Item("Save As…") { launchFlow { saveAs() } }
                     Item("Export PDF…") { launchFlow { exportPdf() } }
                     Item("Share…") { launchFlow { share() } }
+                    Item("Options…") { openOptions() }
                     DropdownMenuItem(
                         text = { Text(tr("Dark mode"), fontSize = 18.sp) }, trailingIcon = { Switch(checked = dark, onCheckedChange = null) },
                         modifier = Modifier.heightIn(min = 56.dp).semantics(mergeDescendants = true) { role = Role.Switch; stateDescription = if (dark) "On" else "Off" },
@@ -478,6 +594,7 @@ class MainActivity : ComponentActivity() {
             r.optString("open") == "saveAs" -> launchFlow { saveAs() }
             r.optString("open") == "exportPdf" -> launchFlow { exportPdf() }
             r.optString("open") == "openFile" -> launchFlow { openPicked() }
+            r.optString("open") == "options" -> openOptions()
             else -> toast("${lastCommandLabel.ifEmpty { "That command" }} isn't on the tablet yet")
         }
     }
@@ -492,5 +609,8 @@ class MainActivity : ComponentActivity() {
         const val CANCEL = 0
         const val YES = 1
         const val NO = 2
+        /** Hunspell dictionaries run to tens of MB; the engine reads at most 64 MB of one. */
+        const val MAX_DICTIONARY_BYTES = 64L shl 20
+        val HUNSPELL_FILE = setOf("aff", "dic")
     }
 }
