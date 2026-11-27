@@ -205,13 +205,14 @@ class MainActivity : ComponentActivity() {
         optionsOpen = true
     }
 
-    /** Send the proofing settings to the engine ([reload]: read the imported dictionaries again). */
-    private suspend fun applyProofing(reload: Boolean = false) {
+    /** Send the proofing settings to the engine; setting the dictionaries folder reads its files again. */
+    private suspend fun applyProofing() {
         val p = proofing
-        engine.runAwait("file.options", JSONObject().put("checkSpelling", p.checkSpelling).put("markGrammar", p.markGrammar)
-            .put("ignoreUppercase", p.ignoreUppercase).put("ignoreNumbers", p.ignoreNumbers).put("ignoreInternet", p.ignoreInternet))
-        engine.callAwait("proofing", JSONObject().put("language", p.language ?: JSONObject.NULL).put("locale", Locale.getDefault().toLanguageTag())
-            .put("alsoEnglish", p.alsoEnglish).put("reload", reload))
+        val options = JSONObject().put("checkSpelling", p.checkSpelling).put("markGrammar", p.markGrammar)
+            .put("ignoreUppercase", p.ignoreUppercase).put("ignoreNumbers", p.ignoreNumbers).put("ignoreInternet", p.ignoreInternet)
+        if (withContext(Dispatchers.IO) { dictionaryDir.isDirectory || dictionaryDir.mkdirs() }) options.put("dictionariesFolder", dictionaryDir.path)
+        engine.runAwait("file.options", options)
+        engine.callAwait("proofing", JSONObject().put("language", p.language ?: JSONObject.NULL).put("locale", Locale.getDefault().toLanguageTag()).put("alsoEnglish", p.alsoEnglish))
     }
 
     private fun chooseProofing(p: Proofing) {
@@ -235,28 +236,32 @@ class MainActivity : ComponentActivity() {
         val byName = uris.associateBy { nameOf(it) }
         val pairs = hunspellPairs(byName.keys)
         if (pairs.isEmpty()) {
-            message("No dictionary imported", "Pick the .aff file and the .dic file of a Hunspell dictionary together (press and hold the first one, then tap the second).")
+            message("No dictionary imported", "Pick the .aff file and the .dic file of a Hunspell dictionary together (press and hold the first one, then tap the second). Their names may hold only letters, digits, _ and -, as it_IT.aff.")
             return
         }
         val failed = withContext(Dispatchers.IO) {
             if (!dictionaryDir.isDirectory && !dictionaryDir.mkdirs()) return@withContext "The app's dictionaries folder isn't writable"
-            byName.filterKeys { it.substringAfterLast('.').lowercase() in HUNSPELL_FILE && it.substringBeforeLast('.') in pairs }.firstNotNullOfOrNull { (name, uri) ->
-                val target = File(dictionaryDir, name.substringBeforeLast('.') + "." + name.substringAfterLast('.').lowercase())
-                val tmp = File(dictionaryDir, target.name + ".part")
-                val input = try { contentResolver.openInputStream(uri) } catch (e: Exception) { null } ?: return@firstNotNullOfOrNull "\"$name\" can't be read"
-                copyStream(input, tmp, MAX_DICTIONARY_BYTES).exceptionOrNull()?.let { return@firstNotNullOfOrNull "\"$name\": ${it.message}" }
-                if (!tmp.renameTo(target)) { tmp.delete(); "\"$name\" can't be saved" } else null
+            // Both files of a pair land, or neither: a new .aff beside an old .dic would not load.
+            pairs.firstNotNullOfOrNull { base ->
+                val parts = HUNSPELL_FILE.map { ext -> ext to File(dictionaryDir, "$base.$ext.part") }
+                val error = parts.firstNotNullOfOrNull { (ext, tmp) ->
+                    val (name, uri) = byName.entries.first { it.key.substringBeforeLast('.') == base && it.key.substringAfterLast('.').equals(ext, ignoreCase = true) }
+                    val input = try { contentResolver.openInputStream(uri) } catch (e: Exception) { null } ?: return@firstNotNullOfOrNull "\"$name\" can't be read"
+                    copyStream(input, tmp, MAX_DICTIONARY_BYTES).exceptionOrNull()?.let { "\"$name\": ${it.message}" }
+                } ?: parts.firstNotNullOfOrNull { (ext, tmp) -> if (tmp.renameTo(File(dictionaryDir, "$base.$ext"))) null else "\"$base.$ext\" can't be saved" }
+                parts.forEach { it.second.delete() }
+                error
             }
         }
         dictionaries = importedDictionaries(dictionaryDir)
-        applyProofing(reload = true)
+        applyProofing()
         if (failed != null) message("Couldn't import the dictionary", failed) else toast("Imported")
     }
 
     private fun removeDictionary(base: String) {
         listOf("aff", "dic").forEach { File(dictionaryDir, "$base.$it").delete() }
         dictionaries = importedDictionaries(dictionaryDir)
-        lifecycleScope.launch { applyProofing(reload = true) }
+        lifecycleScope.launch { applyProofing() }
     }
 
     /**
@@ -266,20 +271,19 @@ class MainActivity : ComponentActivity() {
     private fun showIssue(issue: JSONObject) {
         val word = issue.optString("text")
         val spelling = issue.optString("kind") == "spelling"
+        // The engine answers whatever the switches say; a mark that isn't shown opens nothing.
+        if (if (spelling) !proofing.checkSpelling else !(proofing.checkSpelling && proofing.markGrammar)) return
         val sugg = issue.optJSONArray("suggestions")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotEmpty() } }.orEmpty()
-        val actions = if (spelling) listOf("Add to Dictionary", "Ignore All").map { tr(it) } else emptyList()
-        val items = (sugg.ifEmpty { listOf(tr("(no suggestions)")) } + actions).toTypedArray()
+        val items: List<Pair<String, () -> Unit>> =
+            sugg.map { s -> s to { engine.run("review.applySuggestion", JSONObject().put("text", s)) } }.ifEmpty { listOf(tr("(no suggestions)") to {}) } +
+                if (spelling) listOf(
+                    tr("Add to Dictionary") to { engine.run("review.addToDictionary", JSONObject().put("word", word)) },
+                    tr("Ignore All") to { engine.run("review.ignoreAll", JSONObject().put("word", word)) },
+                ) else emptyList()
         val theme = if (dark) android.R.style.Theme_Material_Dialog_Alert else android.R.style.Theme_Material_Light_Dialog_Alert
         AlertDialog.Builder(this, theme)
             .setTitle(if (spelling) word else issue.optString("message").ifEmpty { word })
-            .setItems(items) { _, i ->
-                val action = i - maxOf(sugg.size, 1) // the actions follow the suggestions or the "(no suggestions)" line
-                when {
-                    i < sugg.size -> engine.run("review.applySuggestion", JSONObject().put("text", sugg[i]))
-                    action == 0 && spelling -> engine.run("review.addToDictionary", JSONObject().put("word", word))
-                    action == 1 && spelling -> engine.run("review.ignoreAll", JSONObject().put("word", word))
-                }
-            }
+            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
             .setNegativeButton(tr("Cancel"), null)
             .show()
     }

@@ -127,7 +127,7 @@ internal fun OptionsScreen(
             OutlinedAction(tr("Use this language for the open document"), onApplyToDocument)
 
             Section("Dictionaries")
-            Hint(tr("English is built in. For another language, import a Hunspell dictionary: pick its .aff and .dic files together (press and hold the first one, then tap the second)."))
+            Hint(tr("English is built in. For another language, import a Hunspell dictionary: pick its .aff and .dic files together (press and hold the first one, then tap the second). The files must be named after the language, as it_IT.aff and it_IT.dic."))
             if (dictionaries.isEmpty()) Hint(tr("No dictionaries imported."))
             dictionaries.forEach { d ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {

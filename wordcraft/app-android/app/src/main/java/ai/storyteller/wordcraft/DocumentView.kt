@@ -532,6 +532,10 @@ class DocumentView(
             placeAt(p.first, p.second, p.third)
             requestFocus()
             context.getSystemService(InputMethodManager::class.java)?.showSoftInput(this@DocumentView, 0)
+            return true
+        }
+        // Not in onSingleTapUp: the first tap of a double tap would open it and take the second.
+        override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
             // Queued after the caret move, so it asks about the word just tapped.
             scope.launch { (engine.runAwait("review.suggestions")?.opt("result") as? JSONObject)?.let(onIssue) }
             return true

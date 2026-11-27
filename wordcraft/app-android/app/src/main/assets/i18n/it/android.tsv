@@ -10,10 +10,10 @@
 	Language for new documents	Lingua dei nuovi documenti
 	Device language	Lingua del dispositivo
 	Use this language for the open document	Usa questa lingua per il documento aperto
-	English is built in. For another language, import a Hunspell dictionary: pick its .aff and .dic files together (press and hold the first one, then tap the second).	L'inglese è incluso. Per un'altra lingua importa un dizionario Hunspell: scegli insieme i suoi file .aff e .dic (tieni premuto il primo, poi tocca il secondo).
+	English is built in. For another language, import a Hunspell dictionary: pick its .aff and .dic files together (press and hold the first one, then tap the second). The files must be named after the language, as it_IT.aff and it_IT.dic.	L'inglese è incluso. Per un'altra lingua importa un dizionario Hunspell: scegli insieme i suoi file .aff e .dic (tieni premuto il primo, poi tocca il secondo). I file devono avere il nome della lingua, come it_IT.aff e it_IT.dic.
 	No dictionaries imported.	Nessun dizionario importato.
 	Import dictionary…	Importa dizionario…
 	No dictionary imported	Nessun dizionario importato
-	Pick the .aff file and the .dic file of a Hunspell dictionary together (press and hold the first one, then tap the second).	Scegli insieme il file .aff e il file .dic di un dizionario Hunspell (tieni premuto il primo, poi tocca il secondo).
+	Pick the .aff file and the .dic file of a Hunspell dictionary together (press and hold the first one, then tap the second). Their names may hold only letters, digits, _ and -, as it_IT.aff.	Scegli insieme il file .aff e il file .dic di un dizionario Hunspell (tieni premuto il primo, poi tocca il secondo). I nomi possono contenere solo lettere, cifre, _ e -, come it_IT.aff.
 	Couldn't import the dictionary	Impossibile importare il dizionario
 	Imported	Importato

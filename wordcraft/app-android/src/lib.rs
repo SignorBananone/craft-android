@@ -23,8 +23,6 @@ struct App {
     /// `Session::clipboard_rev` last handed to Android, so a copy is reported once.
     clip_sent: u64,
     keys: PageKeys,
-    /// The folder Options › Import dictionary copies Hunspell files to, searched first.
-    dictionaries: Option<std::path::PathBuf>,
 }
 
 /// The content keys of one layout's pages. Hashing a page formats every border and fill, which
@@ -106,7 +104,6 @@ fn init(slot: &mut Option<App>, p: &Value) -> Result<Value, String> {
         session.system_region = region;
         // The app's Dark mode setting; View > Switch Modes changes the page after this, for the session.
         session.view.dark_mode = p.get("dark").and_then(Value::as_bool) == Some(true);
-        let mut dictionaries = None;
         if let Some(dir) = p.get("filesDir").and_then(Value::as_str) {
             let dir = std::path::Path::new(dir);
             // Kotlin asks for a tick every few seconds, so the wakeup has nothing to do.
@@ -117,13 +114,8 @@ fn init(slot: &mut Option<App>, p: &Value) -> Result<Value, String> {
             let words = dir.join("custom.dic");
             wordcraft_engine::proof::load_user_dictionary(&words);
             session.user_dict_path = Some(words);
-            let folder = dir.join("dictionaries");
-            if std::fs::create_dir_all(&folder).is_ok() {
-                wordcraft_engine::proof::set_dictionaries_folder(Some(folder.clone()));
-                dictionaries = Some(folder);
-            }
         }
-        *slot = Some(App { session, clip_sent: 0, keys: PageKeys::default(), dictionaries });
+        *slot = Some(App { session, clip_sent: 0, keys: PageKeys::default() });
     }
     let app = slot.as_mut().ok_or("init failed")?;
     // `fresh`: this call made the session. A recreated activity finds the old one, whose documents are open and not to be offered again.
@@ -276,8 +268,8 @@ fn ime_delete(app: &mut App, p: &Value) -> Value {
 
 /// The app's proofing settings, kept by Kotlin and sent after `init` and on each change:
 /// `language` the language new documents are written in (a tag, or null for the device's
-/// `locale`), `alsoEnglish` accept English words in other languages' text, `reload` read the
-/// imported dictionaries again.
+/// `locale`), `alsoEnglish` accept English words in other languages' text. The imported
+/// dictionaries' folder is `file.options`' `dictionariesFolder`.
 fn proofing(app: &mut App, p: &Value) -> Value {
     let s = &mut app.session;
     if let Some(l) = p.get("language") {
@@ -288,9 +280,6 @@ fn proofing(app: &mut App, p: &Value) -> Value {
     }
     if let Some(b) = p.get("alsoEnglish").and_then(Value::as_bool) {
         wordcraft_engine::layout::para::set_also_english(b);
-    }
-    if p.get("reload").and_then(Value::as_bool) == Some(true) {
-        wordcraft_engine::proof::set_dictionaries_folder(app.dictionaries.clone());
     }
     app.session.relayout();
     edit_reply(app, Ok(Value::Null))
