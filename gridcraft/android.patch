@@ -5639,14 +5639,15 @@ index 00000000..567e8f50
 +    }
 +}
 diff --git a/crates/ui-egui/src/i18n/it.rs b/crates/ui-egui/src/i18n/it.rs
-index dcede52c..23a0e5a3 100644
+index dcede52c..1d6ce236 100644
 --- a/crates/ui-egui/src/i18n/it.rs
 +++ b/crates/ui-egui/src/i18n/it.rs
-@@ -804,6 +804,17 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
+@@ -804,6 +804,18 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
          "Series{n}" => "Serie{n}",
          "Keep" => "Mantieni",
          "Remove" => "Rimuovi",
 +        "Move" => "Sposta",
++        "Fill Down" => "Riempi in basso",
 +        "Customize…" => "Personalizza…",
 +        "Action Bar" => "Barra delle azioni",
 +        "In the bar" => "Nella barra",
@@ -5660,7 +5661,7 @@ index dcede52c..23a0e5a3 100644
          "Horizontal (Category) Axis Labels:" => "Etichette asse orizzontale (categoria):",
          "There are no conditional formatting rules on this sheet." => "In questo foglio non sono presenti regole di formattazione condizionale.",
          "applies to" => "si applica a",
-@@ -1018,6 +1029,8 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
+@@ -1018,6 +1030,8 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
          "Show" => "Mostra",
          "Collapse dialog" => "Comprimi finestra di dialogo",
          "Expand dialog" => "Espandi finestra di dialogo",
@@ -5968,10 +5969,10 @@ index 9db376fb..eb409844 100644
      let g = if base.covers(need_r, need_c) {
 diff --git a/crates/ui-egui/src/phone.rs b/crates/ui-egui/src/phone.rs
 new file mode 100644
-index 00000000..6493815b
+index 00000000..70a1cc70
 --- /dev/null
 +++ b/crates/ui-egui/src/phone.rs
-@@ -0,0 +1,1946 @@
+@@ -0,0 +1,1953 @@
 +//! The phone layout, the shared shell of the Craft phone apps (WordCraft, GridCraft, DeckCraft): a
 +//! narrow window (a phone) gets a top app bar, a fixed tab bar at the bottom and bottom sheets in
 +//! place of the ribbon, title bar and sheet tabs. The tab bar's first slot is the active sheet:
@@ -7776,7 +7777,12 @@ index 00000000..6493815b
 +    let visible = bar_visible(width, items.len());
 +    let st = tiles::active_style(app);
 +    // More lists the rest, then the comment's rows and Customize.
-+    let bar_h = BAR_H + if more { (items[visible..].len() + comment_rows + 1) as f32 * TOUCH_H + 8.0 } else { 0.0 };
++    // Each More row: a button and the item spacing under it.
++    let row_h = TOUCH_H + 8.0;
++    let bar_h = BAR_H + if more { (items[visible..].len() + comment_rows + 1) as f32 * row_h + 8.0 } else { 0.0 };
++    // A long More list scrolls inside the cells' height; Customize stays pinned under it.
++    let bar_h = bar_h.min(cells.height() - 2.0 * BAR_GAP).max(BAR_H);
++    let rows_h = (bar_h - BAR_H - row_h - 16.0).max(TOUCH_H);
 +    let above = selection.top() - BAR_GAP - bar_h;
 +    let below = selection.bottom() + BAR_GAP;
 +    let y = if above >= cells.top() {
@@ -7809,24 +7815,26 @@ index 00000000..6493815b
 +                        }
 +                    });
 +                    if more {
-+                        for item in &items[visible..] {
-+                            let button = egui::Button::new(lang.tr(tiles::label(item)));
-+                            if ui
-+                                .add_enabled_ui(tiles::enabled(app, item), |ui| ui.add_sized([ui.available_width(), TOUCH_H], button))
-+                                .inner
-+                                .clicked()
-+                            {
-+                                picked = Some(*item);
++                        egui::ScrollArea::vertical().id_salt("phone_action_more_rows").max_height(rows_h).show(ui, |ui| {
++                            for item in &items[visible..] {
++                                let button = egui::Button::new(lang.tr(tiles::label(item)));
++                                if ui
++                                    .add_enabled_ui(tiles::enabled(app, item), |ui| ui.add_sized([ui.available_width(), TOUCH_H], button))
++                                    .inner
++                                    .clicked()
++                                {
++                                    picked = Some(*item);
++                                }
 +                            }
-+                        }
-+                        if let Some(threaded) = comment {
-+                            if ui.add_sized([ui.available_width(), TOUCH_H], egui::Button::new(lang.tr("Edit Comment"))).clicked() {
-+                                edit = Some(threaded);
++                            if let Some(threaded) = comment {
++                                if ui.add_sized([ui.available_width(), TOUCH_H], egui::Button::new(lang.tr("Edit Comment"))).clicked() {
++                                    edit = Some(threaded);
++                                }
++                                if ui.add_sized([ui.available_width(), TOUCH_H], egui::Button::new(lang.tr("Delete Comment"))).clicked() {
++                                    delete = true;
++                                }
 +                            }
-+                            if ui.add_sized([ui.available_width(), TOUCH_H], egui::Button::new(lang.tr("Delete Comment"))).clicked() {
-+                                delete = true;
-+                            }
-+                        }
++                        });
 +                        customize = ui.add_sized([ui.available_width(), TOUCH_H], egui::Button::new(lang.tr("Customize…"))).clicked();
 +                    }
 +                });
@@ -11609,10 +11617,10 @@ index 00000000..14c1e9c3
 +}
 diff --git a/crates/ui-egui/tests/it/phone_touch.rs b/crates/ui-egui/tests/it/phone_touch.rs
 new file mode 100644
-index 00000000..0e653376
+index 00000000..a5f6cfff
 --- /dev/null
 +++ b/crates/ui-egui/tests/it/phone_touch.rs
-@@ -0,0 +1,418 @@
+@@ -0,0 +1,426 @@
 +//! The phone's touch selection: the action bar that a long press opens runs its commands, and its
 +//! dialog entries open the dialogs. Move moves the selection to the cell tapped next, and Customize
 +//! picks and orders the bar's buttons.
@@ -11661,7 +11669,7 @@ index 00000000..0e653376
 +fn clear_in_the_action_bar_clears_the_selection() {
 +    let mut h = harness(filled);
 +    open_more(&mut h);
-+    h.get_all_by_label("Clear Contents").last().expect("action bar clear").click();
++    tap_more_row(&mut h, "Clear Contents");
 +    h.run_steps(4);
 +    assert!(!filled_at(&h, 0, 0) && !filled_at(&h, 1, 1), "the selection's contents are cleared");
 +    assert!(!gridcraft_ui_egui::phone_action_bar_open(&h.ctx), "tapping an action closes the bar");
@@ -11672,10 +11680,18 @@ index 00000000..0e653376
 +    // Delete is past the bar's visible slots: it sits in the More sheet.
 +    let mut h = harness(filled);
 +    open_more(&mut h);
-+    h.get_all_by_label("Delete Cells…").last().expect("more sheet delete").click();
++    tap_more_row(&mut h, "Delete Cells…");
 +    h.run_steps(6);
 +    assert!(filled_at(&h, 0, 0), "nothing is deleted until the dialog is confirmed");
 +    assert_eq!(h.state().dialog.as_ref().map(|d| d.name()), Some("deleteCells"));
++}
++
++/// Taps the More row `label`, scrolled into view first (the rows scroll inside the bar).
++fn tap_more_row(h: &mut egui_kittest::Harness<'static, SheetApp>, label: &str) {
++    h.get_all_by_label(label).last().expect(label).scroll_to_me();
++    // The scroll animates: let it end before the tap.
++    h.run_steps(30);
++    h.get_all_by_label(label).last().expect(label).click();
 +}
 +
 +/// Opens the action bar and its More rows.
@@ -11700,7 +11716,7 @@ index 00000000..0e653376
 +fn move_in_the_action_bar_moves_the_selection_to_the_cell_tapped_next() {
 +    let mut h = harness(filled);
 +    open_more(&mut h);
-+    h.get_all_by_label("Move").last().expect("more sheet move").click();
++    tap_more_row(&mut h, "Move");
 +    h.run_steps(4);
 +    assert!(h.query_by_label("Tap the cell to move to").is_some(), "Move asks for the cell");
 +    let d5 = cell_centre(&h, "D5");
@@ -11724,7 +11740,7 @@ index 00000000..0e653376
 +        s.execute("selection.set", json!({"range": "A1:B2"})).expect("select");
 +    });
 +    open_more(&mut h);
-+    h.get_all_by_label("Move").last().expect("more sheet move").click();
++    tap_more_row(&mut h, "Move");
 +    h.run_steps(4);
 +    assert!(h.state().can_go_back(&h.ctx), "Android Back cancels the Move, not the app");
 +    h.state_mut().session.execute("sheet.activate", json!({"sheet": 1})).expect("switch");
@@ -11742,7 +11758,7 @@ index 00000000..0e653376
 +fn a_move_can_land_on_the_first_row() {
 +    let mut h = harness(filled);
 +    open_more(&mut h);
-+    h.get_all_by_label("Move").last().expect("more sheet move").click();
++    tap_more_row(&mut h, "Move");
 +    h.run_steps(4);
 +    let c1 = cell_centre(&h, "C1");
 +    tap(&mut h, c1);
@@ -11754,7 +11770,7 @@ index 00000000..0e653376
 +fn cancel_ends_a_move_and_the_next_tap_only_selects() {
 +    let mut h = harness(filled);
 +    open_more(&mut h);
-+    h.get_all_by_label("Move").last().expect("more sheet move").click();
++    tap_more_row(&mut h, "Move");
 +    h.run_steps(4);
 +    h.get_by_label("Cancel").click();
 +    h.run_steps(4);
@@ -11783,7 +11799,7 @@ index 00000000..0e653376
 +fn customize_removes_adds_and_restores_the_bar_s_buttons() {
 +    let mut h = harness(filled);
 +    open_more(&mut h);
-+    h.get_all_by_label("Customize…").last().expect("customize").click();
++    tap_more_row(&mut h, "Customize…");
 +    h.run_steps(6);
 +    h.get_all_by_label("Remove").next().expect("remove the first button").click();
 +    h.run_steps(4);
