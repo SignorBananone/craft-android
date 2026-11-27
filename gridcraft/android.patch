@@ -5197,7 +5197,7 @@ index dedead69..72430245 100644
              }
          }
 diff --git a/crates/ui-egui/src/grid/show.rs b/crates/ui-egui/src/grid/show.rs
-index 34b76c98..1e3e92a5 100644
+index 34b76c98..c1f79287 100644
 --- a/crates/ui-egui/src/grid/show.rs
 +++ b/crates/ui-egui/src/grid/show.rs
 @@ -1,19 +1,112 @@
@@ -5304,7 +5304,7 @@ index 34b76c98..1e3e92a5 100644
 +        || (geo.in_row_header(p) && touch_row_edge(&geo, sh, &sel, p.y).is_some())
 +        || (geo.in_cells(p) && app.editor.as_ref().is_some_and(|e| e.can_point()))
 +        // Only the active cell: a drag on a selected column or a big selection still pans.
-+        || (geo.in_cells(p) && geo.cell_at(sh, p) == sel.active)
++        || (geo.in_cells(p) && geo.cell_at(sh, p) == sel.active && !crate::phone::moving(ui.ctx()))
 +}
 +
 +/// The grid's rectangle inside the space before it: the vertical scrollbar takes `bar` pt on the right,
@@ -5639,10 +5639,28 @@ index 00000000..567e8f50
 +    }
 +}
 diff --git a/crates/ui-egui/src/i18n/it.rs b/crates/ui-egui/src/i18n/it.rs
-index dcede52c..3e35a68d 100644
+index dcede52c..23a0e5a3 100644
 --- a/crates/ui-egui/src/i18n/it.rs
 +++ b/crates/ui-egui/src/i18n/it.rs
-@@ -1018,6 +1018,8 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
+@@ -804,6 +804,17 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
+         "Series{n}" => "Serie{n}",
+         "Keep" => "Mantieni",
+         "Remove" => "Rimuovi",
++        "Move" => "Sposta",
++        "Customize…" => "Personalizza…",
++        "Action Bar" => "Barra delle azioni",
++        "In the bar" => "Nella barra",
++        "Add a button" => "Aggiungi un pulsante",
++        "Search" => "Cerca",
++        "Move Up" => "Sposta su",
++        "Move Down" => "Sposta giù",
++        "Restore Defaults" => "Ripristina predefiniti",
++        "Done" => "Fine",
++        "Tap the cell to move to" => "Tocca la cella di destinazione",
+         "Horizontal (Category) Axis Labels:" => "Etichette asse orizzontale (categoria):",
+         "There are no conditional formatting rules on this sheet." => "In questo foglio non sono presenti regole di formattazione condizionale.",
+         "applies to" => "si applica a",
+@@ -1018,6 +1029,8 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
          "Show" => "Mostra",
          "Collapse dialog" => "Comprimi finestra di dialogo",
          "Expand dialog" => "Espandi finestra di dialogo",
@@ -5679,7 +5697,7 @@ index a8768ff8..75fa8077 100644
              g.line(&[(2.0, 8.0), (8.0, 2.5), (14.0, 8.0)], c, 1.2);
              g.line(&[(4.0, 6.5), (4.0, 13.5), (12.0, 13.5), (12.0, 6.5)], c, 1.2);
 diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
-index f2bcf3cf..a79abbbd 100644
+index f2bcf3cf..2df57507 100644
 --- a/crates/ui-egui/src/lib.rs
 +++ b/crates/ui-egui/src/lib.rs
 @@ -37,6 +37,7 @@ pub mod formula_bar;
@@ -5718,7 +5736,35 @@ index f2bcf3cf..a79abbbd 100644
      /// Motion in the UI: the selection outline glides to a new selection (View ▸ Animations).
      pub animations: bool,
      /// Enable AutoComplete for cell values (File ▸ Options ▸ Editing): typed text is completed
-@@ -152,6 +167,7 @@ impl Default for UiState {
+@@ -126,6 +141,11 @@ pub struct UiState {
+     /// [`INTERFACE_SCALE_MIN`]..=[`INTERFACE_SCALE_MAX`]; a malformed saved value reads as 100.
+     #[serde(deserialize_with = "lenient_interface_scale")]
+     pub interface_scale: u16,
++    /// The phone's action bar (a long press on a cell): its buttons' command ids, in order, as
++    /// picked in its Customize sheet. Unknown ids are left out when it is drawn; a value that is not
++    /// a list of strings reads as the default buttons rather than failing the whole `UiState`.
++    #[serde(deserialize_with = "lenient_phone_actions")]
++    pub phone_actions: Vec<String>,
+ }
+ 
+ pub const INTERFACE_SCALE_MIN: u16 = 75;
+@@ -137,6 +157,15 @@ pub fn clamp_interface_scale(percent: f64) -> Option<u16> {
+     percent.is_finite().then(|| percent.round().clamp(INTERFACE_SCALE_MIN as f64, INTERFACE_SCALE_MAX as f64) as u16)
+ }
+ 
++fn default_phone_actions() -> Vec<String> {
++    phone::DEFAULT_ACTIONS.iter().map(|s| s.to_string()).collect()
++}
++
++fn lenient_phone_actions<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
++    let v = Json::deserialize(d)?;
++    Ok(serde_json::from_value(v).unwrap_or_else(|_| default_phone_actions()))
++}
++
+ fn lenient_interface_scale<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u16, D::Error> {
+     let v = Json::deserialize(d)?;
+     Ok(v.as_f64().and_then(clamp_interface_scale).unwrap_or(100))
+@@ -152,6 +181,7 @@ impl Default for UiState {
              formula_bar_expanded: false,
              formula_bar_lines: formula_bar::MAX_LINES,
              status_bar: true,
@@ -5726,7 +5772,15 @@ index f2bcf3cf..a79abbbd 100644
              animations: true,
              autocomplete: true,
              highlight_active_row: false,
-@@ -304,6 +320,11 @@ pub struct SheetApp {
+@@ -161,6 +191,7 @@ impl Default for UiState {
+             keytip_invoke_next: None,
+             language: i18n::Language::En,
+             interface_scale: 100,
++            phone_actions: default_phone_actions(),
+         }
+     }
+ }
+@@ -304,6 +335,11 @@ pub struct SheetApp {
      /// Every unsaved workbook has been answered for quitting (or `app.quit` asked): the next
      /// window close goes through.
      pub allow_close: bool,
@@ -5914,10 +5968,10 @@ index 9db376fb..eb409844 100644
      let g = if base.covers(need_r, need_c) {
 diff --git a/crates/ui-egui/src/phone.rs b/crates/ui-egui/src/phone.rs
 new file mode 100644
-index 00000000..4511f2d8
+index 00000000..6493815b
 --- /dev/null
 +++ b/crates/ui-egui/src/phone.rs
-@@ -0,0 +1,1950 @@
+@@ -0,0 +1,1946 @@
 +//! The phone layout, the shared shell of the Craft phone apps (WordCraft, GridCraft, DeckCraft): a
 +//! narrow window (a phone) gets a top app bar, a fixed tab bar at the bottom and bottom sheets in
 +//! place of the ribbon, title bar and sheet tabs. The tab bar's first slot is the active sheet:
@@ -5943,6 +5997,8 @@ index 00000000..4511f2d8
 +use crate::theme::{self, Tokens};
 +use crate::widgets::color_palette;
 +
++mod actions;
++pub(crate) use actions::{DEFAULT_ACTIONS, moving};
 +mod list;
 +mod tiles;
 +mod tools;
@@ -6065,6 +6121,8 @@ index 00000000..4511f2d8
 +    Zoom(i32),
 +    /// Insert > Comment: the comment dialog (with its text field), not the command with no text.
 +    Comment,
++    /// The action bar's Move: the selection moves to the cell tapped next.
++    Move,
 +}
 +
 +/// The open sheet (a tab, More or Sheets), or `None` while no sheet is open. Kept in egui's memory,
@@ -6212,9 +6270,10 @@ index 00000000..4511f2d8
 +    ctx.data_mut(|d| d.insert_temp(gesture_id(), outside));
 +}
 +
-+/// Whether Android Back has an open sheet (or its palette or row actions) to close first.
++/// Whether Android Back has an open sheet (or its palette or row actions, Customize, or a Move
++/// waiting for its cell) to close first.
 +pub fn can_go_back(ctx: &Context) -> bool {
-+    menu_tab(ctx).is_some() || bar_open(ctx) || drawer_open(ctx)
++    menu_tab(ctx).is_some() || bar_open(ctx) || drawer_open(ctx) || actions::customize_open(ctx) || actions::moving(ctx)
 +}
 +
 +/// Escape or Back: closes the innermost open part first (the action bar, row actions, then the
@@ -7119,6 +7178,7 @@ index 00000000..4511f2d8
 +        }
 +        Act::Comment => app.open_dialog("comment", json!({"threaded": true})),
 +        Act::Page(p) => set_palette(ctx, Some(p)),
++        Act::Move => actions::start_move(app, ctx),
 +    }
 +}
 +
@@ -7432,36 +7492,23 @@ index 00000000..4511f2d8
 +const FILL_SIDE: f32 = 16.0;
 +/// A press held this long without moving opens the action bar.
 +const LONG_PRESS: f64 = 0.5;
-+/// An action button in the bar: 72 pt wide, the bar 64 pt tall (the bar scrolls across when it overflows).
++/// An action button in the bar: a tile 72 pt wide, so the bar is a tile tall.
 +const BAR_BTN_W: f32 = 72.0;
-+const BAR_H: f32 = 64.0;
++const BAR_H: f32 = tiles::TILE_H;
 +const BAR_GAP: f32 = 8.0;
 +/// Within this many points of a cell edge, a handle drag scrolls the grid.
 +const EDGE: f32 = 24.0;
-+
-+/// The action bar's buttons: the clipboard, Clear and Fill Down run their commands, the two insert and
-+/// delete entries open their dialogs (as the ribbon's ellipsis entries do).
-+const BAR_ITEMS: [(&str, Icon, Act); 9] = [
-+    ("Cut", Icon::Cut, Act::Copy("edit.cut")),
-+    ("Copy", Icon::Copy, Act::Copy("edit.copy")),
-+    ("Paste", Icon::Paste, Act::Run("edit.paste")),
-+    ("Clear", Icon::Eraser, Act::Run("edit.clearContents")),
-+    ("Fill Down", Icon::FillDown, Act::Run("edit.fillDown")),
-+    ("Insert…", Icon::Insert, Act::Dialog("insertCells", None)),
-+    ("Delete…", Icon::Delete, Act::Dialog("deleteCells", None)),
-+    ("Format Cells…", Icon::Format, Act::Dialog("formatCells", None)),
-+    ("New Comment", Icon::Comment, Act::Comment),
-+];
 +
 +/// The action bar shows at least this many actions and a "More" slot, and more on a wider screen while
 +/// they fit; the rest open the More sheet, so the bar never scrolls sideways.
 +const BAR_VISIBLE: usize = 4;
 +
-+/// How many actions fit before the "More" slot in a bar `width` points wide, never fewer than [`BAR_VISIBLE`]:
-+/// the bar's 4 pt margins aside, each button takes [`BAR_BTN_W`] and the item spacing (6 pt) between two.
-+fn bar_visible(width: f32) -> usize {
++/// How many of `count` actions fit before the "More" slot in a bar `width` points wide, never fewer than
++/// [`BAR_VISIBLE`] (or `count`): the bar's 4 pt margins aside, each button takes [`BAR_BTN_W`] and the
++/// item spacing (6 pt) between two.
++fn bar_visible(width: f32, count: usize) -> usize {
 +    let slots = ((width - 8.0 + 6.0) / (BAR_BTN_W + 6.0)).max(0.0) as usize;
-+    slots.saturating_sub(1).clamp(BAR_VISIBLE, BAR_ITEMS.len())
++    slots.saturating_sub(1).max(BAR_VISIBLE).min(count)
 +}
 +
 +fn more_id() -> egui::Id {
@@ -7561,6 +7608,9 @@ index 00000000..4511f2d8
 +    let ctx = ui.ctx().clone();
 +    if !active(&ctx) || app.editor.is_some() || app.text_box_editor.is_some() || app.dialog.is_some() {
 +        return false;
++    }
++    if let Some(took) = actions::take_over(app, &ctx, geo, sh) {
++        return took;
 +    }
 +    let t = Tokens::get(&ctx);
 +    let sel = app.session.active().map(|d| d.selection.clone()).unwrap_or_default();
@@ -7722,8 +7772,11 @@ index 00000000..4511f2d8
 +    // The active cell's comment (threaded, or a note): More offers to edit or delete it.
 +    let comment = app.session.active().and_then(|d| d.wb.active().and_then(|sh| sh.comments.get(&d.selection.active).map(|c| c.threaded)));
 +    let comment_rows = if comment.is_some() { 2 } else { 0 };
-+    let visible = bar_visible(width);
-+    let bar_h = BAR_H + if more { (BAR_ITEMS[visible..].len() + comment_rows) as f32 * TOUCH_H + 8.0 } else { 0.0 };
++    let items = actions::bar_items(app);
++    let visible = bar_visible(width, items.len());
++    let st = tiles::active_style(app);
++    // More lists the rest, then the comment's rows and Customize.
++    let bar_h = BAR_H + if more { (items[visible..].len() + comment_rows + 1) as f32 * TOUCH_H + 8.0 } else { 0.0 };
 +    let above = selection.top() - BAR_GAP - bar_h;
 +    let below = selection.bottom() + BAR_GAP;
 +    let y = if above >= cells.top() {
@@ -7734,7 +7787,7 @@ index 00000000..4511f2d8
 +        cells.top() + BAR_GAP
 +    };
 +    let mut picked = None;
-+    let (mut edit, mut delete) = (None, false);
++    let (mut edit, mut delete, mut customize) = (None, false, false);
 +    let area =
 +        egui::Area::new(egui::Id::unique("phone_action_bar_area")).order(egui::Order::Foreground).fixed_pos(Pos2::new(GUTTER, y)).show(ctx, |ui| {
 +            Frame::NONE
@@ -7745,19 +7798,25 @@ index 00000000..4511f2d8
 +                .show(ui, |ui| {
 +                    ui.set_width((width - 8.0).max(0.0));
 +                    ui.horizontal(|ui| {
-+                        for (label, icon, act) in BAR_ITEMS[..visible].iter() {
-+                            if bar_button(ui, t, lang.tr(label), *icon) {
-+                                picked = Some(*act);
++                        for item in &items[..visible] {
++                            let on = tiles::is_on(app, &st, item.cmd);
++                            if tiles::tile(ui, t, BAR_BTN_W, item.icon, lang.tr(tiles::label(item)), on, tiles::enabled(app, item)).clicked() {
++                                picked = Some(*item);
 +                            }
 +                        }
-+                        if bar_button(ui, t, lang.tr("More"), Icon::More) {
++                        if tiles::tile(ui, t, BAR_BTN_W, Icon::More, lang.tr("More"), false, true).clicked() {
 +                            ctx.data_mut(|d| d.insert_temp(more_id(), true));
 +                        }
 +                    });
 +                    if more {
-+                        for (label, _icon, act) in BAR_ITEMS[visible..].iter() {
-+                            if ui.add_sized([ui.available_width(), TOUCH_H], egui::Button::new(lang.tr(label))).clicked() {
-+                                picked = Some(*act);
++                        for item in &items[visible..] {
++                            let button = egui::Button::new(lang.tr(tiles::label(item)));
++                            if ui
++                                .add_enabled_ui(tiles::enabled(app, item), |ui| ui.add_sized([ui.available_width(), TOUCH_H], button))
++                                .inner
++                                .clicked()
++                            {
++                                picked = Some(*item);
 +                            }
 +                        }
 +                        if let Some(threaded) = comment {
@@ -7768,44 +7827,33 @@ index 00000000..4511f2d8
 +                                delete = true;
 +                            }
 +                        }
++                        customize = ui.add_sized([ui.available_width(), TOUCH_H], egui::Button::new(lang.tr("Customize…"))).clicked();
 +                    }
 +                });
 +        });
 +    ctx.data_mut(|d| d.insert_temp(bar_rect_id(), area.response.rect));
-+    let done = picked.is_some() || edit.is_some() || delete;
++    let done = picked.is_some() || edit.is_some() || delete || customize;
 +    if more && (done || ctx.input(|i| i.key_pressed(egui::Key::Escape))) {
 +        ctx.data_mut(|d| d.insert_temp(more_id(), false));
 +    }
-+    if let Some(threaded) = edit {
++    if customize {
++        set_bar_open(ctx, false);
++        actions::open_customize(ctx);
++    } else if let Some(threaded) = edit {
 +        set_bar_open(ctx, false);
 +        app.open_dialog("comment", json!({"threaded": threaded}));
 +    } else if delete {
 +        set_bar_open(ctx, false);
 +        app.run_or_alert("review.deleteComment", json!({}));
 +    }
-+    if let Some(act) = picked {
++    if let Some(item) = picked {
 +        set_bar_open(ctx, false);
 +        // The tapped button leaves with the bar: drop its focus so none is left on a missing widget.
 +        if let Some(id) = ctx.memory(|m| m.focused()) {
 +            ctx.memory_mut(|m| m.surrender_focus(id));
 +        }
-+        run_act(app, ctx, act);
++        tiles::tap(app, ctx, &item);
 +    }
-+}
-+
-+/// One action button: its icon above its label, in a 72 x 64 pt touch target. Returns whether it was tapped.
-+fn bar_button(ui: &mut Ui, t: Tokens, label: &str, icon: Icon) -> bool {
-+    let (r, resp) = ui.allocate_exact_size(vec2(BAR_BTN_W, BAR_H), Sense::click());
-+    if resp.is_pointer_button_down_on() {
-+        ui.painter().rect_filled(r, CornerRadius::same(10), t.pressed);
-+    } else if resp.hovered() {
-+        ui.painter().rect_filled(r, CornerRadius::same(10), t.hover);
-+    }
-+    let painter = ui.painter();
-+    icons::paint(painter, Rect::from_center_size(Pos2::new(r.center().x, r.top() + 20.0), vec2(24.0, 24.0)), icon, t.text);
-+    painter.text(Pos2::new(r.center().x, r.top() + 46.0), Align2::CENTER_CENTER, label, theme::ui_font(11.0), t.text_dim);
-+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-+    resp.clicked()
 +}
 +
 +#[cfg(test)]
@@ -7824,14 +7872,16 @@ index 00000000..4511f2d8
 +    fn the_action_bar_shows_more_actions_where_they_fit_and_keeps_more_on_a_phone() {
 +        // A 412 pt phone: four actions and More. A tablet held upright in the phone layout, 560 pt
 +        // wide: one more action.
-+        assert_eq!(bar_visible(412.0 - 2.0 * GUTTER), BAR_VISIBLE);
-+        assert_eq!(bar_visible(560.0 - 2.0 * GUTTER), 5);
++        let all = actions::DEFAULT_ACTIONS.len();
++        assert_eq!(bar_visible(412.0 - 2.0 * GUTTER, all), BAR_VISIBLE);
++        assert_eq!(bar_visible(560.0 - 2.0 * GUTTER, all), 5);
 +        // A phone on its side, 700 pt wide: every button, More included, ends inside the bar.
 +        let width = 700.0 - 2.0 * GUTTER;
-+        let n = bar_visible(width) as f32 + 1.0;
++        let n = bar_visible(width, all) as f32 + 1.0;
 +        assert!(8.0 + n * BAR_BTN_W + (n - 1.0) * 6.0 <= width, "{n} buttons overflow {width} pt");
-+        assert_eq!(bar_visible(0.0), BAR_VISIBLE, "a bar too narrow still keeps its first actions");
-+        assert_eq!(bar_visible(10_000.0), BAR_ITEMS.len(), "never more slots than actions");
++        assert_eq!(bar_visible(0.0, all), BAR_VISIBLE, "a bar too narrow still keeps its first actions");
++        assert_eq!(bar_visible(10_000.0, all), all, "never more slots than actions");
++        assert_eq!(bar_visible(412.0, 2), 2, "two chosen actions show both, then More");
 +    }
 +
 +    #[test]
@@ -7866,6 +7916,341 @@ index 00000000..4511f2d8
 +        assert_eq!(on_slot(Some(BAR_TABS)), Some(MORE), "View is listed in More, so More is on");
 +        assert_eq!(on_slot(Some(MORE)), Some(MORE));
 +        assert_eq!(on_slot(Some(SHEETS)), None, "the Sheets sheet belongs to the sheet button, not a tab");
++    }
++}
+diff --git a/crates/ui-egui/src/phone/actions.rs b/crates/ui-egui/src/phone/actions.rs
+new file mode 100644
+index 00000000..d5331bb1
+--- /dev/null
++++ b/crates/ui-egui/src/phone/actions.rs
+@@ -0,0 +1,329 @@
++//! The action bar's buttons (the bar a long press opens over the selection): which commands it shows
++//! and in what order, as the user picks them in Customize; and Move, which moves the selection to
++//! the cell tapped next (on a phone the selection's border does not drag, see `grid::interact`).
++//!
++//! A button is a tile of the phone's tab sheets when there is one for its command (the same icon,
++//! label and action), else the engine's command, run as All tools runs it.
++
++use egui::{Context, CornerRadius, Frame, Margin, Order, Pos2, Stroke, Ui};
++use gridcraft_engine::cmd::{command_specs, find_command};
++use gridcraft_engine::core::RangeRef;
++use gridcraft_engine::model::Sheet;
++use serde_json::json;
++
++use super::tiles::{self, Item};
++use super::{Act, GUTTER, ICON_BTN, TOUCH_H};
++use crate::SheetApp;
++use crate::grid::Geo;
++use crate::icons::Icon;
++use crate::theme::Tokens;
++
++/// Move: not an engine command, since the cell tapped after it is where the selection goes.
++pub(super) const MOVE: &str = "phone.move";
++const MOVE_ITEM: Item = Item { cmd: MOVE, icon: Icon::Right, act: Act::Move, keep: false, label: Some("Move") };
++
++/// The bar's buttons until the user picks others: those that fit show in the bar, the rest in More.
++pub(crate) const DEFAULT_ACTIONS: [&str; 17] = [
++    "edit.cut",
++    "edit.copy",
++    "edit.paste",
++    "edit.pasteSpecial",
++    MOVE,
++    "home.insertRows",
++    "home.deleteRows",
++    "home.insertColumns",
++    "home.deleteColumns",
++    "data.sortAscending",
++    "data.sortDescending",
++    "data.filter",
++    "edit.clearContents",
++    "edit.fillDown",
++    "home.insertCells",
++    "home.deleteCells",
++    "review.newComment",
++];
++
++/// Search lists at most this many commands.
++const SEARCH_MAX: usize = 40;
++
++/// The tiles a button can be: every tile of the tab sheets but the sub-pages and zoom steps, which
++/// need their sheet open or share their command with another tile.
++fn tile_items() -> impl Iterator<Item = &'static Item> {
++    (0..super::TABS.len()).flat_map(tiles::sections).flat_map(|s| s.items.iter()).filter(|i| !matches!(i.act, Act::Page(_) | Act::Zoom(_)))
++}
++
++/// The button for command `id`, or `None` for an id the engine does not know (a hand-edited or older
++/// `ui.json`), which is then left out.
++pub(super) fn item(id: &str) -> Option<Item> {
++    if id == MOVE {
++        return Some(MOVE_ITEM);
++    }
++    if let Some(it) = tile_items().find(|i| i.cmd == id) {
++        return Some(*it);
++    }
++    let spec = find_command(id).filter(|s| super::tools::is_action(s))?;
++    Some(Item { cmd: spec.id, icon: Icon::Function, act: Act::Run(spec.id), keep: false, label: None })
++}
++
++/// The user's buttons, in their order.
++pub(super) fn bar_items(app: &SheetApp) -> Vec<Item> {
++    app.ui.phone_actions.iter().filter_map(|id| item(id)).collect()
++}
++
++/// The buttons Customize offers to add, none already in `list`: with no search, Move and the tiles;
++/// with one, every command whose label (in the interface's language or English) or id holds it.
++fn candidates(app: &SheetApp, list: &[String], query: &str) -> Vec<Item> {
++    let lang = app.ui.language;
++    let q = query.trim().to_lowercase();
++    let unused = |it: &Item| !list.iter().any(|id| id == it.cmd);
++    let hit = |it: &Item| {
++        let label = tiles::label(it);
++        [label, lang.tr(label), it.cmd].iter().any(|s| s.to_lowercase().contains(&q))
++    };
++    let suggested = std::iter::once(MOVE_ITEM).chain(tile_items().copied());
++    if q.is_empty() {
++        return suggested.filter(unused).collect();
++    }
++    let specs = command_specs().iter().filter_map(|s| item(s.id));
++    let mut out: Vec<Item> = Vec::new();
++    for it in suggested.chain(specs) {
++        if unused(&it) && hit(&it) && !out.iter().any(|o| o.cmd == it.cmd) {
++            out.push(it);
++            if out.len() == SEARCH_MAX {
++                break;
++            }
++        }
++    }
++    out
++}
++
++/// A change to the list of buttons, from one row of Customize.
++enum Edit {
++    Up(usize),
++    Down(usize),
++    Remove(usize),
++    Add(&'static str),
++    Reset,
++}
++
++fn apply(list: &mut Vec<String>, edit: Edit) {
++    match edit {
++        Edit::Up(i) if i > 0 => list.swap(i, i - 1),
++        Edit::Down(i) if i + 1 < list.len() => list.swap(i, i + 1),
++        Edit::Remove(i) if i < list.len() => {
++            list.remove(i);
++        }
++        Edit::Add(id) => list.push(id.to_owned()),
++        Edit::Reset => *list = DEFAULT_ACTIONS.iter().map(|s| s.to_string()).collect(),
++        _ => {}
++    }
++}
++
++fn customize_id() -> egui::Id {
++    egui::Id::unique("phone_customize_actions")
++}
++
++fn query_id() -> egui::Id {
++    egui::Id::unique("phone_customize_actions_query")
++}
++
++pub(super) fn open_customize(ctx: &Context) {
++    ctx.data_mut(|d| d.insert_temp(customize_id(), true));
++}
++
++pub(super) fn customize_open(ctx: &Context) -> bool {
++    ctx.data(|d| d.get_temp::<bool>(customize_id())).unwrap_or(false)
++}
++
++/// Customize, a dialog sheet: the bar's buttons, each with Up, Down and Remove; then the buttons to
++/// add, with a search over every command; Restore Defaults and Done at the bottom.
++fn customize_sheet(app: &mut SheetApp, ctx: &Context) {
++    if !customize_open(ctx) {
++        return;
++    }
++    let lang = app.ui.language;
++    let mut query = ctx.data(|d| d.get_temp::<String>(query_id())).unwrap_or_default();
++    // Ids no button stands for (an older or hand-edited ui.json) go, so each row's index is its place.
++    app.ui.phone_actions.retain(|id| item(id).is_some());
++    let list = bar_items(app);
++    let last = list.len().saturating_sub(1);
++    let adds = candidates(app, &app.ui.phone_actions, &query);
++    let mut edit = None;
++    let mut done = false;
++    let (close, _) = super::dialog_sheet(ctx, customize_id(), "Action Bar", |ui| {
++        let t = Tokens::get(ui.ctx());
++        tiles::heading(ui, t, lang.tr("In the bar"));
++        for (i, it) in list.iter().enumerate() {
++            ui.horizontal(|ui| {
++                let w = (ui.available_width() - 3.0 * (ICON_BTN + ui.spacing().item_spacing.x)).max(0.0);
++                ui.add_sized([w, ICON_BTN], egui::Label::new(lang.tr(tiles::label(it))).truncate());
++                // A disabled arrow still reports its tap: `apply` ignores a move past either end.
++                if super::icon_button(ui, t, Icon::ChevronUp, lang.tr("Move Up"), i > 0).clicked() {
++                    edit = Some(Edit::Up(i));
++                }
++                if super::icon_button(ui, t, Icon::Chevron, lang.tr("Move Down"), i < last).clicked() {
++                    edit = Some(Edit::Down(i));
++                }
++                if super::icon_button(ui, t, Icon::Close, lang.tr("Remove"), true).clicked() {
++                    edit = Some(Edit::Remove(i));
++                }
++            });
++        }
++        tiles::heading(ui, t, lang.tr("Add a button"));
++        ui.add_sized([ui.available_width(), TOUCH_H], egui::TextEdit::singleline(&mut query).hint_text(lang.tr("Search")));
++        for it in &adds {
++            let text = format!("+ {}", lang.tr(tiles::label(it)));
++            if ui.add_sized([ui.available_width(), TOUCH_H], egui::Button::new(text)).clicked() {
++                edit = Some(Edit::Add(it.cmd));
++            }
++        }
++        ui.add_space(8.0);
++        let labels = [lang.tr("Restore Defaults"), lang.tr("Done")];
++        let picked = match super::footer_row(ui, &labels, 1, false) {
++            Some(clicked) => clicked,
++            None => ui.horizontal(|ui| labels.iter().position(|l| ui.button(*l).clicked())).inner,
++        };
++        match picked {
++            Some(0) => edit = Some(Edit::Reset),
++            Some(_) => done = true,
++            None => {}
++        }
++        false
++    });
++    if let Some(e) = edit {
++        apply(&mut app.ui.phone_actions, e);
++    }
++    if close || done {
++        ctx.data_mut(|d| {
++            d.remove::<bool>(customize_id());
++            d.remove::<String>(query_id());
++        });
++    } else {
++        ctx.data_mut(|d| d.insert_temp(query_id(), query));
++    }
++}
++
++/// Customize, or a Move that waits for its cell, owns the grid's touches: `Some(whether this frame's
++/// input was taken)`, so the handles and the long press rest (a drag pans, a tap picks the cell).
++/// `None` when neither is open.
++pub(super) fn take_over(app: &mut SheetApp, ctx: &Context, geo: &Geo, sh: &Sheet) -> Option<bool> {
++    if customize_open(ctx) {
++        customize_sheet(app, ctx);
++        return Some(true);
++    }
++    moving(ctx).then(|| follow_move(app, ctx, geo, sh))
++}
++
++fn move_id() -> egui::Id {
++    egui::Id::unique("phone_move_source")
++}
++
++/// What a Move moves: the workbook (its uid), the sheet and the range.
++type Source = (u64, usize, RangeRef);
++
++/// Move, from the action bar: the selection waits for the cell to move to.
++pub(super) fn start_move(app: &SheetApp, ctx: &Context) {
++    if let Some(d) = app.session.active() {
++        let src: Source = (d.uid, d.wb.active_sheet(), d.selection.current());
++        ctx.data_mut(|m| m.insert_temp(move_id(), src));
++    }
++}
++
++/// Whether a Move waits for the cell to move to. The grid then pans on any drag.
++pub(crate) fn moving(ctx: &Context) -> bool {
++    ctx.data(|d| d.get_temp::<Source>(move_id())).is_some()
++}
++
++fn end_move(ctx: &Context) {
++    ctx.data_mut(|d| d.remove::<Source>(move_id()));
++}
++
++/// While a Move waits: a hint over the cells with Cancel, and the tap on a cell that moves the
++/// selection there (with its top-left corner on that cell), as dropping a dragged border does: it
++/// asks before replacing data. Cancel or Back ends the wait, and so does another sheet, workbook or
++/// selection (a tap on a heading): the cells to move are no longer the ones shown selected. Returns whether this frame's input was taken.
++fn follow_move(app: &mut SheetApp, ctx: &Context, geo: &Geo, sh: &Sheet) -> bool {
++    let Some((uid, sheet, src)) = ctx.data(|d| d.get_temp::<Source>(move_id())) else { return false };
++    if app.session.active().is_none_or(|d| d.uid != uid || d.wb.active_sheet() != sheet || d.selection.current() != src) {
++        end_move(ctx);
++        return false;
++    }
++    let t = Tokens::get(ctx);
++    let lang = app.ui.language;
++    let width = (ctx.content_rect().width() - 2.0 * GUTTER).max(0.0);
++    let mut cancel = ctx.input(|i| i.key_pressed(egui::Key::Escape));
++    // At the cells' bottom: rows there scroll up to be tapped, row 1 at the top could not.
++    let hint = egui::Area::new(move_id().with("hint"))
++        .order(Order::Foreground)
++        .pivot(egui::Align2::LEFT_BOTTOM)
++        .fixed_pos(Pos2::new(GUTTER, geo.cells.bottom() - 8.0))
++        .show(ctx, |ui: &mut Ui| {
++            Frame::NONE
++                .fill(t.menu_bg)
++                .stroke(Stroke::new(1.0, t.ribbon_border))
++                .corner_radius(CornerRadius::same(12))
++                .inner_margin(Margin::same(8))
++                .show(ui, |ui| {
++                    ui.set_width((width - 16.0).max(0.0));
++                    ui.horizontal(|ui| {
++                        let cancel_w = 112.0;
++                        ui.add_sized(
++                            [(ui.available_width() - cancel_w - 8.0).max(0.0), TOUCH_H],
++                            egui::Label::new(lang.tr("Tap the cell to move to")).wrap(),
++                        );
++                        cancel |= ui.add_sized([cancel_w, TOUCH_H], egui::Button::new(lang.tr("Cancel"))).clicked();
++                    });
++                });
++        });
++    let (click, at) = ctx.input(|i| (i.pointer.any_click(), i.pointer.interact_pos()));
++    // Only a tap on the grid itself: not on the hint, an open sheet or a pop-up over the cells.
++    let on_grid = |p: &Pos2| !hint.response.rect.contains(*p) && ctx.layer_id_at(*p).is_none_or(|l| l.order == Order::Background);
++    let on_cell = at.filter(on_grid).filter(|_| !super::pointer_taken(ctx)).map(|p| geo.mirror_pos(p)).filter(|p| geo.in_cells(*p));
++    if cancel {
++        end_move(ctx);
++        return true;
++    }
++    let Some(p) = on_cell.filter(|_| click) else { return false };
++    end_move(ctx);
++    let to = geo.cell_at(sh, p);
++    if to != src.start {
++        crate::macro_ui::call(app, "GridCraft", "range.move", json!({"range": src.a1(), "to": to.a1()}));
++    }
++    ctx.request_repaint();
++    true
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn every_default_button_is_known() {
++        for id in DEFAULT_ACTIONS {
++            assert!(item(id).is_some(), "{id} has no button");
++        }
++        assert!(item("no.such").is_none());
++    }
++
++    #[test]
++    fn a_saved_list_that_is_not_one_reads_as_the_defaults() {
++        let read = |json: &str| serde_json::from_str::<crate::UiState>(json).map(|u| u.phone_actions).ok();
++        assert_eq!(read("{}"), Some(crate::UiState::default().phone_actions), "a ui.json from before the list");
++        assert_eq!(read(r#"{"phoneActions": 5}"#), Some(crate::UiState::default().phone_actions));
++        assert_eq!(read(r#"{"phoneActions": ["edit.copy"]}"#), Some(vec!["edit.copy".to_string()]));
++    }
++
++    #[test]
++    fn edits_move_remove_add_and_reset() {
++        let mut list: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
++        apply(&mut list, Edit::Up(0));
++        apply(&mut list, Edit::Down(2));
++        assert_eq!(list, ["a", "b", "c"], "the ends stay put");
++        apply(&mut list, Edit::Down(0));
++        apply(&mut list, Edit::Remove(2));
++        apply(&mut list, Edit::Add("edit.copy"));
++        assert_eq!(list, ["b", "a", "edit.copy"]);
++        apply(&mut list, Edit::Reset);
++        assert_eq!(list, DEFAULT_ACTIONS);
 +    }
 +}
 diff --git a/crates/ui-egui/src/phone/list.rs b/crates/ui-egui/src/phone/list.rs
@@ -8695,7 +9080,7 @@ index 00000000..6a2fc7dd
 +}
 diff --git a/crates/ui-egui/src/phone/tools.rs b/crates/ui-egui/src/phone/tools.rs
 new file mode 100644
-index 00000000..d07689e8
+index 00000000..e68a53e0
 --- /dev/null
 +++ b/crates/ui-egui/src/phone/tools.rs
 @@ -0,0 +1,630 @@
@@ -8852,7 +9237,7 @@ index 00000000..d07689e8
 +}
 +
 +/// Commands that act (queries that only answer have no row).
-+fn is_action(spec: &CommandSpec) -> bool {
++pub(super) fn is_action(spec: &CommandSpec) -> bool {
 +    spec.journal
 +}
 +
@@ -11224,12 +11609,13 @@ index 00000000..14c1e9c3
 +}
 diff --git a/crates/ui-egui/tests/it/phone_touch.rs b/crates/ui-egui/tests/it/phone_touch.rs
 new file mode 100644
-index 00000000..0bea71df
+index 00000000..0e653376
 --- /dev/null
 +++ b/crates/ui-egui/tests/it/phone_touch.rs
-@@ -0,0 +1,278 @@
+@@ -0,0 +1,418 @@
 +//! The phone's touch selection: the action bar that a long press opens runs its commands, and its
-+//! dialog entries open the dialogs.
++//! dialog entries open the dialogs. Move moves the selection to the cell tapped next, and Customize
++//! picks and orders the bar's buttons.
 +
 +use egui::{Event, Modifiers, PointerButton, pos2, vec2};
 +use egui_kittest::kittest::Queryable;
@@ -11274,9 +11660,8 @@ index 00000000..0bea71df
 +#[test]
 +fn clear_in_the_action_bar_clears_the_selection() {
 +    let mut h = harness(filled);
-+    gridcraft_ui_egui::open_phone_sheet(&h.ctx, "actionbar");
-+    h.run_steps(4);
-+    h.get_all_by_label("Clear").last().expect("action bar clear").click();
++    open_more(&mut h);
++    h.get_all_by_label("Clear Contents").last().expect("action bar clear").click();
 +    h.run_steps(4);
 +    assert!(!filled_at(&h, 0, 0) && !filled_at(&h, 1, 1), "the selection's contents are cleared");
 +    assert!(!gridcraft_ui_egui::phone_action_bar_open(&h.ctx), "tapping an action closes the bar");
@@ -11286,14 +11671,154 @@ index 00000000..0bea71df
 +fn delete_in_the_action_bar_opens_the_delete_cells_dialog() {
 +    // Delete is past the bar's visible slots: it sits in the More sheet.
 +    let mut h = harness(filled);
++    open_more(&mut h);
++    h.get_all_by_label("Delete Cells…").last().expect("more sheet delete").click();
++    h.run_steps(6);
++    assert!(filled_at(&h, 0, 0), "nothing is deleted until the dialog is confirmed");
++    assert_eq!(h.state().dialog.as_ref().map(|d| d.name()), Some("deleteCells"));
++}
++
++/// Opens the action bar and its More rows.
++fn open_more(h: &mut egui_kittest::Harness<'static, SheetApp>) {
 +    gridcraft_ui_egui::open_phone_sheet(&h.ctx, "actionbar");
 +    h.run_steps(4);
 +    h.get_all_by_label("More").last().expect("action bar more").click();
 +    h.run_steps(4);
-+    h.get_all_by_label("Delete…").last().expect("more sheet delete").click();
++}
++
++fn text_at(h: &egui_kittest::Harness<'static, SheetApp>, cell: &str) -> String {
++    let sh = h.state().session.active().and_then(|d| d.wb.sheet(0)).expect("sheet");
++    sh.cell(CellRef::parse(cell).expect("ref"))
++        .map(|c| match &c.value {
++            gridcraft_engine::core::Value::Text(t) => t.to_string(),
++            other => format!("{other:?}"),
++        })
++        .unwrap_or_default()
++}
++
++#[test]
++fn move_in_the_action_bar_moves_the_selection_to_the_cell_tapped_next() {
++    let mut h = harness(filled);
++    open_more(&mut h);
++    h.get_all_by_label("Move").last().expect("more sheet move").click();
++    h.run_steps(4);
++    assert!(h.query_by_label("Tap the cell to move to").is_some(), "Move asks for the cell");
++    let d5 = cell_centre(&h, "D5");
++    tap(&mut h, d5);
++    h.run_steps(4);
++    assert!(!filled_at(&h, 0, 0) && !filled_at(&h, 1, 1), "A1:B2 is empty after the move");
++    assert_eq!(text_at(&h, "D5"), "one");
++    assert_eq!(text_at(&h, "E6"), "four");
++    assert!(h.query_by_label("Tap the cell to move to").is_none(), "the hint goes with the move");
++}
++
++#[test]
++fn a_move_keeps_back_for_the_app_and_ends_on_another_sheet() {
++    let mut h = harness(|s| {
++        filled(s);
++        s.execute("home.insertSheet", json!({})).expect("second sheet");
++        // The second sheet has data where the Move started, so moving there would show.
++        s.execute("sheet.activate", json!({"sheet": 1})).expect("second sheet");
++        s.execute("cell.set", json!({"cell": "A1", "input": "two"})).expect("A1 on the second sheet");
++        s.execute("sheet.activate", json!({"sheet": 0})).expect("first sheet");
++        s.execute("selection.set", json!({"range": "A1:B2"})).expect("select");
++    });
++    open_more(&mut h);
++    h.get_all_by_label("Move").last().expect("more sheet move").click();
++    h.run_steps(4);
++    assert!(h.state().can_go_back(&h.ctx), "Android Back cancels the Move, not the app");
++    h.state_mut().session.execute("sheet.activate", json!({"sheet": 1})).expect("switch");
++    h.run_steps(4);
++    let d5 = cell_centre(&h, "D5");
++    tap(&mut h, d5);
++    h.run_steps(4);
++    let doc = h.state().session.active().expect("doc");
++    assert!(doc.wb.sheet(1).and_then(|sh| sh.cell(CellRef::parse("D5").expect("ref"))).is_none(), "nothing lands on the other sheet");
++    assert!(filled_at(&h, 0, 0), "the first sheet's cells stay");
++    assert!(!h.state().can_go_back(&h.ctx), "the Move is over");
++}
++
++#[test]
++fn a_move_can_land_on_the_first_row() {
++    let mut h = harness(filled);
++    open_more(&mut h);
++    h.get_all_by_label("Move").last().expect("more sheet move").click();
++    h.run_steps(4);
++    let c1 = cell_centre(&h, "C1");
++    tap(&mut h, c1);
++    h.run_steps(4);
++    assert_eq!(text_at(&h, "C1"), "one", "the hint does not cover row 1");
++}
++
++#[test]
++fn cancel_ends_a_move_and_the_next_tap_only_selects() {
++    let mut h = harness(filled);
++    open_more(&mut h);
++    h.get_all_by_label("Move").last().expect("more sheet move").click();
++    h.run_steps(4);
++    h.get_by_label("Cancel").click();
++    h.run_steps(4);
++    let d5 = cell_centre(&h, "D5");
++    tap(&mut h, d5);
++    h.run_steps(4);
++    assert!(filled_at(&h, 0, 0) && !filled_at(&h, 4, 3), "nothing moved");
++    assert_eq!(h.state().session.active().map(|d| d.selection.active.a1()), Some("D5".into()), "the tap selects D5");
++}
++
++#[test]
++fn paste_special_in_the_action_bar_opens_its_dialog() {
++    let mut h = harness(filled);
++    gridcraft_ui_egui::open_phone_sheet(&h.ctx, "actionbar");
++    h.run_steps(4);
++    h.get_all_by_label("Copy").last().expect("action bar copy").click();
++    h.run_steps(4);
++    gridcraft_ui_egui::open_phone_sheet(&h.ctx, "actionbar");
++    h.run_steps(4);
++    h.get_all_by_label("Paste Special…").last().expect("action bar paste special").click();
 +    h.run_steps(6);
-+    assert!(filled_at(&h, 0, 0), "nothing is deleted until the dialog is confirmed");
-+    assert_eq!(h.state().dialog.as_ref().map(|d| d.name()), Some("deleteCells"));
++    assert_eq!(h.state().dialog.as_ref().map(|d| d.name()), Some("pasteSpecial"));
++}
++
++#[test]
++fn customize_removes_adds_and_restores_the_bar_s_buttons() {
++    let mut h = harness(filled);
++    open_more(&mut h);
++    h.get_all_by_label("Customize…").last().expect("customize").click();
++    h.run_steps(6);
++    h.get_all_by_label("Remove").next().expect("remove the first button").click();
++    h.run_steps(4);
++    assert_eq!(h.state().ui.phone_actions.first().map(String::as_str), Some("edit.copy"), "Cut is gone");
++    // The buttons to add are listed under the bar's: scroll down to Cut.
++    h.get_by_label("+ Cut").scroll_to_me();
++    h.run_steps(4);
++    h.get_by_label("+ Cut").click();
++    h.run_steps(4);
++    assert_eq!(h.state().ui.phone_actions.last().map(String::as_str), Some("edit.cut"), "Cut is added at the end");
++    h.get_all_by_label("Move Up").last().expect("move up").scroll_to_me();
++    h.run_steps(4);
++    h.get_all_by_label("Move Up").last().expect("move up").click();
++    h.run_steps(4);
++    let n = h.state().ui.phone_actions.len();
++    assert_eq!(h.state().ui.phone_actions[n - 2], "edit.cut", "Cut moved up one");
++    h.get_by_label("Restore Defaults").click();
++    h.run_steps(4);
++    assert_eq!(h.state().ui.phone_actions[0], "edit.cut");
++    assert_eq!(h.state().ui.phone_actions.len(), gridcraft_ui_egui::UiState::default().phone_actions.len());
++    h.get_by_label("Done").click();
++    h.run_steps(4);
++    assert!(h.query_by_label("Restore Defaults").is_none(), "Done closes Customize");
++}
++
++#[test]
++fn the_bar_shows_the_buttons_picked_in_their_order() {
++    let mut h = harness(filled);
++    h.state_mut().ui.phone_actions = vec!["home.insertRows".into(), "no.such.command".into(), "edit.copy".into()];
++    gridcraft_ui_egui::open_phone_sheet(&h.ctx, "actionbar");
++    h.run_steps(4);
++    assert!(h.query_by_label("Cut").is_none(), "a button not picked is not shown");
++    h.get_all_by_label("Insert Sheet Rows").last().expect("insert rows").click();
++    h.run_steps(4);
++    assert_eq!(text_at(&h, "A3"), "one", "rows 1:2 inserted above the selection");
 +}
 +
 +#[test]

@@ -62,7 +62,7 @@ All ports are MIT or Apache-2.0, like the apps.
   Each app is labelled "<App> Android" on the device (WordCraft Android, GridCraft Android,
   DeckCraft Android).
   GridCraft's patch also has touch fixes made here, with tests in
-  `crates/ui-egui/tests/it/phone_touch_editing.rs`:
+  `crates/ui-egui/tests/it/phone_touch_editing.rs` and `phone_touch.rs`:
   - select a column or row by its heading, then drag the line at its edge with a finger to resize
     it (the sheet used to pan); a drag elsewhere on the headings still pans;
   - the square at the selection's bottom-right corner is a fill handle, as in a desktop
@@ -70,7 +70,11 @@ All ports are MIT or Apache-2.0, like the apps.
     resizes the selection, also past the opposite corner;
   - while a formula is being written, a drag over the cells picks the range (`A1:A3`);
   - a successful save shows a short message instead of a box to close;
-  - the long-press bar shows as many actions as fit on the screen;
+  - a drag that starts on the active cell extends the selection; a drag from other cells pans;
+  - the long-press bar shows as many actions as fit on the screen, the rest under More. Its buttons
+    are chosen and ordered in *More › Customize…* (any command can be added; Restore Defaults goes
+    back to Cut, Copy, Paste, Paste Special, Move, insert and delete rows and columns, sort and
+    filter, and the older entries). *Move* moves the selection to the cell tapped next;
   - the touch layout draws cells 25% bigger than the desktop at the same zoom (the zoom saved in
     the file does not change).
 - `<app>/build.sh`: applies the app's changes to an upstream checkout and builds the signed APK.
