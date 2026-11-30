@@ -443,10 +443,10 @@ index 00000000..14ddcf17
 +}
 diff --git a/apps/gridcraft-android/src/app.rs b/apps/gridcraft-android/src/app.rs
 new file mode 100644
-index 00000000..eef53bc1
+index 00000000..a75252a2
 --- /dev/null
 +++ b/apps/gridcraft-android/src/app.rs
-@@ -0,0 +1,425 @@
+@@ -0,0 +1,428 @@
 +//! The egui side: one `SheetApp` in an eframe window, fed by the soft keyboard and the document
 +//! picker. Keeps the Android specifics (touch insets, night mode, clipboard) out of the UI crate.
 +
@@ -547,6 +547,8 @@ index 00000000..eef53bc1
 +
 +impl Shell {
 +    pub fn new(ctx: &egui::Context) -> Shell {
++        // The craft-ui runtime, as the browser build hosts it: it applies the Interface Size each frame.
++        gridcraft_ui_egui::framework::install_headless(ctx);
 +        // Unsaved work from a previous run comes back first; a blank book is made only without it.
 +        let mut session = Session::new();
 +        let mut restored = false;
@@ -827,6 +829,7 @@ index 00000000..eef53bc1
 +        raw.events.append(&mut self.pending);
 +        raw.system_theme = Some(if ime::NIGHT.load(Ordering::Relaxed) { egui::Theme::Dark } else { egui::Theme::Light });
 +        self.app.raw_input_hook(ctx, raw);
++        self.app.before_input(ctx);
 +    }
 +
 +    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
