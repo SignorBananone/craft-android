@@ -4854,7 +4854,7 @@ index fdf30393..5ec504e8 100644
          }
      }
 diff --git a/crates/ui-egui/src/grid/keyboard.rs b/crates/ui-egui/src/grid/keyboard.rs
-index 393ae68b..d4beabec 100644
+index 393ae68b..def25beb 100644
 --- a/crates/ui-egui/src/grid/keyboard.rs
 +++ b/crates/ui-egui/src/grid/keyboard.rs
 @@ -4,10 +4,76 @@ use super::menus::is_checkbox;
@@ -4985,6 +4985,16 @@ index 393ae68b..d4beabec 100644
              }
              egui::Event::Key { key, physical_key, pressed: true, modifiers: m, .. } => {
                  use egui::Key;
+@@ -205,7 +270,8 @@ fn handle_ime_commit(app: &mut SheetApp, ev: &egui::Event, shortcut_pressed: boo
+ /// `PlatformOutput` is rebuilt every frame, so returning early (an editor, a dialog or another
+ /// widget taking focus) simply leaves `ime` as `None` and the input method turns off.
+ fn request_grid_ime(app: &SheetApp, ctx: &egui::Context, resp: &egui::Response, geo: &Geo, sh: &Sheet) {
+-    if !ctx.memory(|m| m.owns_ime_events(resp.id)) {
++    // Android reads `ime` as "show the soft keyboard": its host shows it itself when the user taps to type.
++    if cfg!(target_os = "android") || !ctx.memory(|m| m.owns_ime_events(resp.id)) {
+         return;
+     }
+     let Some(d) = app.session.active() else { return };
 diff --git a/crates/ui-egui/src/grid/menus.rs b/crates/ui-egui/src/grid/menus.rs
 index d832c2df..c9dc5790 100644
 --- a/crates/ui-egui/src/grid/menus.rs
