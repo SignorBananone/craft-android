@@ -1,5 +1,5 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index 92451aa8..e16c6441 100644
+index 5984a110..10ddf65a 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -171,6 +171,7 @@ dependencies = [
@@ -34,7 +34,7 @@ index 92451aa8..e16c6441 100644
  [[package]]
  name = "android_system_properties"
  version = "0.1.6"
-@@ -1488,6 +1506,16 @@ dependencies = [
+@@ -2259,6 +2277,16 @@ dependencies = [
   "syn 2.0.119",
  ]
  
@@ -51,13 +51,13 @@ index 92451aa8..e16c6441 100644
  [[package]]
  name = "epaint"
  version = "0.37.0"
-@@ -2049,6 +2077,21 @@ dependencies = [
-  "winresource",
+@@ -2868,6 +2896,21 @@ dependencies = [
+  "winsafe",
  ]
  
 +[[package]]
 +name = "gridcraft-android"
-+version = "0.19.1"
++version = "0.20.0"
 +dependencies = [
 + "android-activity",
 + "android_logger",
@@ -72,7 +72,7 @@ index 92451aa8..e16c6441 100644
 +
  [[package]]
  name = "gridcraft-calc"
- version = "0.19.1"
+ version = "0.20.0"
 diff --git a/apps/gridcraft-android/Cargo.toml b/apps/gridcraft-android/Cargo.toml
 new file mode 100644
 index 00000000..790f6de0
@@ -1565,7 +1565,7 @@ index 00000000..894ba9fa
 +    }
 +}
 diff --git a/crates/ui-egui/examples/snapshot.rs b/crates/ui-egui/examples/snapshot.rs
-index 5474ddc8..b9defc94 100644
+index f9d595b0..d85f6eee 100644
 --- a/crates/ui-egui/examples/snapshot.rs
 +++ b/crates/ui-egui/examples/snapshot.rs
 @@ -1,11 +1,16 @@
@@ -1573,9 +1573,9 @@ index 5474ddc8..b9defc94 100644
  //!
  //! `cargo run --release -p gridcraft-ui-egui --example snapshot -- [--sample sales] [--in file.xlsx]
 -//!  [--size 1440x900] [--scale 2] [--cmd 'id={json}']... [--tab Insert] [--dark] [--language en|es|zh|ja|ko|ru|pt|de|cs|fr|tr]
--//!  [--pane name] [--object id] [--dialog 'name={json}'] [--refedit key=A1:B2] [--hf-edit header|footer] out.png`
+-//!  [--pane name] [--object id] [--dialog 'name={json}'] [--quick-analysis formatting|charts|totals|tables|sparklines] [--refedit key=A1:B2] [--hf-edit header|footer] out.png`
 +//!  [--size 1440x900] [--scale 2] [--cmd 'id={json}']... [--tab Insert] [--dark] [--list-style] [--language en|es|zh|ja|ko|ru|pt|de|cs|fr|tr]
-+//!  [--pane name] [--object id] [--dialog 'name={json}'] [--refedit key=A1:B2] [--category 0-3] [--hf-edit header|footer] [--phone-sheet sheets|more|Home|actions:N|actionbar] out.png`
++//!  [--pane name] [--object id] [--dialog 'name={json}'] [--quick-analysis formatting|charts|totals|tables|sparklines] [--refedit key=A1:B2] [--category 0-3] [--hf-edit header|footer] [--phone-sheet sheets|more|Home|actions:N|actionbar] out.png`
  //!
  //! `--refedit key=range` collapses the open dialog to its reference box `key`, then selects
  //! `range` on the grid, as a person picking a range for that box does.
@@ -1606,10 +1606,10 @@ index 5474ddc8..b9defc94 100644
      let mut language: Option<String> = None;
      let mut hf_edit: Option<String> = None;
 +    let mut category: Option<usize> = None;
+     let mut quick: Option<String> = None;
      let mut refedit: Option<String> = None;
      let mut out = "snapshot.png".to_string();
-     let mut i = 0;
-@@ -59,6 +67,7 @@ fn main() {
+@@ -60,6 +68,7 @@ fn main() {
                  tab = args.get(i).cloned();
              }
              "--dark" => dark = true,
@@ -1617,7 +1617,7 @@ index 5474ddc8..b9defc94 100644
              "--pane" => {
                  i += 1;
                  pane = args.get(i).cloned();
-@@ -80,6 +89,14 @@ fn main() {
+@@ -85,6 +94,14 @@ fn main() {
                  i += 1;
                  hf_edit = args.get(i).cloned();
              }
@@ -1632,7 +1632,7 @@ index 5474ddc8..b9defc94 100644
              "--language" => {
                  i += 1;
                  language = args.get(i).cloned();
-@@ -110,11 +127,16 @@ fn main() {
+@@ -115,11 +132,16 @@ fn main() {
              move |ui, app: &mut SheetApp| {
                  let ctx = ui.ctx().clone();
                  app.logic(&ctx);
@@ -1649,7 +1649,7 @@ index 5474ddc8..b9defc94 100644
                  if let Some(code) = &language
                      && let Some(l) = gridcraft_ui_egui::i18n::Language::parse(code)
                  {
-@@ -132,6 +154,9 @@ fn main() {
+@@ -150,6 +172,9 @@ fn main() {
                  }
                  // Page Layout view: edit the first page's centre header (or footer) section.
                  let active = app.session.active().and_then(|d| d.wb.active().cloned().map(|s| (d.wb.active_sheet(), s)));
@@ -1660,7 +1660,7 @@ index 5474ddc8..b9defc94 100644
                      let zone = gridcraft_engine::paper::HfZone { footer: part == "footer", section: 1 };
                      gridcraft_ui_egui::paper_view::begin(&mut app, si, &sh, (0, 0), zone);
 diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
-index 94b6b01e..a515e6e3 100644
+index e5480eb5..e88e1980 100644
 --- a/crates/ui-egui/src/app.rs
 +++ b/crates/ui-egui/src/app.rs
 @@ -1,6 +1,7 @@
@@ -1671,16 +1671,16 @@ index 94b6b01e..a515e6e3 100644
  use super::services::{Chrome, Services};
  use super::state::{NoticeKind, OpenWindow, SaveAnswer, SheetView};
  #[cfg(not(target_arch = "wasm32"))]
-@@ -77,6 +78,8 @@ impl SheetApp {
+@@ -79,6 +80,8 @@ impl SheetApp {
              macros: macro_ui::MacroUi::default(),
              started: now_ms(),
              allow_close: false,
 +            quit_requested: false,
 +            close_after_save: None,
+             window_controls: false,
+             viewport_commands: Vec::new(),
              bring_forward: false,
-             open_switch_windows: false,
-             ui_window: None,
-@@ -193,6 +196,10 @@ impl SheetApp {
+@@ -199,6 +202,10 @@ impl SheetApp {
              ctx.request_repaint();
              return;
          }
@@ -1691,7 +1691,7 @@ index 94b6b01e..a515e6e3 100644
          let t0 = now_ms();
          // A script may have switched windows since the last frame.
          self.follow_active_window();
-@@ -219,27 +226,42 @@ impl SheetApp {
+@@ -223,27 +230,42 @@ impl SheetApp {
          if self.backstage.is_none() || self.keytips.prefix().is_some() {
              self.ribbon_keys(&ctx);
          }
@@ -1740,10 +1740,10 @@ index 94b6b01e..a515e6e3 100644
                  grid::show(self, ui);
                  self.perf.grid_ms = now_ms() - g0;
 diff --git a/crates/ui-egui/src/app/commands.rs b/crates/ui-egui/src/app/commands.rs
-index 6dff45cb..e68c5ed3 100644
+index 68694b00..fdf62c60 100644
 --- a/crates/ui-egui/src/app/commands.rs
 +++ b/crates/ui-egui/src/app/commands.rs
-@@ -43,6 +43,17 @@ impl SheetApp {
+@@ -46,6 +46,17 @@ impl SheetApp {
          ) {
              self.commit_text_box_edit()?;
          }
@@ -1761,7 +1761,7 @@ index 6dff45cb..e68c5ed3 100644
          if let Some(r) = self.run_ui_command(id, &params) {
              return r;
          }
-@@ -194,6 +205,14 @@ impl SheetApp {
+@@ -259,6 +270,14 @@ impl SheetApp {
                  }
                  Ok(json!({"mode": self.ui.theme_mode()}))
              }
@@ -1776,7 +1776,7 @@ index 6dff45cb..e68c5ed3 100644
              "view.animations" => {
                  self.ui.animations = p.get("on").and_then(Json::as_bool).unwrap_or(!self.ui.animations);
                  Ok(json!({"on": self.ui.animations}))
-@@ -372,6 +391,10 @@ impl SheetApp {
+@@ -450,6 +469,10 @@ impl SheetApp {
          }
          match name {
              "open" => {
@@ -1787,7 +1787,7 @@ index 6dff45cb..e68c5ed3 100644
                  if let Some(start) = &self.services.open_async {
                      start();
                  } else if let Some(pick) = &self.services.pick_open
-@@ -433,7 +456,10 @@ impl SheetApp {
+@@ -511,7 +534,10 @@ impl SheetApp {
              return;
          }
          match &mut self.backstage {
@@ -1800,7 +1800,7 @@ index 6dff45cb..e68c5ed3 100644
          }
      }
 diff --git a/crates/ui-egui/src/app/editing.rs b/crates/ui-egui/src/app/editing.rs
-index a5ac8a17..4390d514 100644
+index 3cd9f9eb..4572c634 100644
 --- a/crates/ui-egui/src/app/editing.rs
 +++ b/crates/ui-egui/src/app/editing.rs
 @@ -7,6 +7,28 @@ pub(crate) const DRAFT_SHEET_GONE: &str = "The sheet of the cell being edited wa
@@ -1833,7 +1833,7 @@ index a5ac8a17..4390d514 100644
      pub fn begin_edit(&mut self, text: Option<String>, from_formula_bar: bool) {
          // The source formula is display-only on spill children. Grid replacement keeps its
 diff --git a/crates/ui-egui/src/app/files.rs b/crates/ui-egui/src/app/files.rs
-index 0cbde92a..c8111b17 100644
+index 74de61aa..242718fa 100644
 --- a/crates/ui-egui/src/app/files.rs
 +++ b/crates/ui-egui/src/app/files.rs
 @@ -2,6 +2,10 @@ use super::{Json, Notice, NoticeKind, OpenWindow, SheetApp, clean_error, json};
@@ -1847,7 +1847,7 @@ index 0cbde92a..c8111b17 100644
          match self.run("file.open", json!({"path": path})) {
              Ok(r) => self.after_open(Some(path), &r),
              // A password-protected workbook: ask for the password; the dialog opens it.
-@@ -83,6 +87,9 @@ impl SheetApp {
+@@ -86,6 +90,9 @@ impl SheetApp {
              .as_ref()
              .map(|i| std::mem::take(&mut *i.lock().unwrap_or_else(std::sync::PoisonError::into_inner)))
              .unwrap_or_default();
@@ -1858,10 +1858,10 @@ index 0cbde92a..c8111b17 100644
              let b64 = gridcraft_engine::io::base64_encode(&bytes);
              match self.run("file.open", json!({"name": &name, "base64": &b64})) {
 diff --git a/crates/ui-egui/src/app/quit.rs b/crates/ui-egui/src/app/quit.rs
-index 7f364829..c030f28b 100644
+index 43ec478c..337fc9d3 100644
 --- a/crates/ui-egui/src/app/quit.rs
 +++ b/crates/ui-egui/src/app/quit.rs
-@@ -46,6 +46,7 @@ impl SheetApp {
+@@ -54,6 +54,7 @@ impl SheetApp {
              }
              None => {
                  self.allow_close = true;
@@ -1869,7 +1869,7 @@ index 7f364829..c030f28b 100644
                  ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
              }
          }
-@@ -60,9 +61,7 @@ impl SheetApp {
+@@ -68,9 +69,7 @@ impl SheetApp {
              SaveAnswer::Cancel => {}
              SaveAnswer::DontSave => {
                  self.run_or_alert("file.close", json!({"force": true, "document": true}));
@@ -1880,7 +1880,7 @@ index 7f364829..c030f28b 100644
              }
              SaveAnswer::Save => {
                  // File operations include the cell still being edited, as File › Save does.
-@@ -72,9 +71,10 @@ impl SheetApp {
+@@ -80,9 +79,10 @@ impl SheetApp {
                  self.run_or_alert("file.save", json!({}));
                  if self.session.active().is_some_and(|x| !x.is_dirty()) {
                      self.run_or_alert("file.close", json!({"force": true, "document": true}));
@@ -1894,7 +1894,7 @@ index 7f364829..c030f28b 100644
                  }
              }
          }
-@@ -112,4 +112,79 @@ impl SheetApp {
+@@ -120,4 +120,79 @@ impl SheetApp {
          }
          self.continue_quit(ctx);
      }
@@ -1975,9 +1975,18 @@ index 7f364829..c030f28b 100644
 +    }
  }
 diff --git a/crates/ui-egui/src/backstage.rs b/crates/ui-egui/src/backstage.rs
-index 194533d3..32629368 100644
+index 01484423..7f35cc1c 100644
 --- a/crates/ui-egui/src/backstage.rs
 +++ b/crates/ui-egui/src/backstage.rs
+@@ -12,7 +12,7 @@ use std::collections::HashMap;
+ use std::sync::atomic::{AtomicBool, Ordering};
+ use std::sync::{Arc, Mutex, PoisonError};
+ 
+-use egui::{Align2, Color32, Key, Modifiers, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
++use egui::{Align2, Color32, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+ use serde_json::{Value as Json, json};
+ 
+ use crate::SheetApp;
 @@ -30,6 +30,9 @@ use print::print;
  const NAV_W: f32 = 196.0;
  /// Width of the content column (pages are left-aligned like a document, not stretched).
@@ -1988,7 +1997,7 @@ index 194533d3..32629368 100644
  
  /// A Backstage page.
  #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-@@ -128,6 +131,9 @@ pub struct Backstage {
+@@ -153,6 +156,9 @@ pub struct Backstage {
      pub save_format: &'static str,
      /// Home and Open: when the recent workbooks were last changed.
      recent: RecentFiles,
@@ -1998,7 +2007,7 @@ index 194533d3..32629368 100644
  }
  
  /// Save As file types: (extension, label). The first is the workbook itself; the others are
-@@ -147,15 +153,23 @@ impl Backstage {
+@@ -172,15 +178,23 @@ impl Backstage {
              preview: None,
              save_format: "xlsx",
              recent: RecentFiles::default(),
@@ -2022,7 +2031,7 @@ index 194533d3..32629368 100644
  }
  
  /// Draws the Backstage view in place of the ribbon, formula bar, grid and sheet tabs.
-@@ -166,7 +180,127 @@ pub fn show(app: &mut SheetApp, ui: &mut Ui) {
+@@ -191,7 +205,122 @@ pub fn show(app: &mut SheetApp, ui: &mut Ui) {
      let typing = bs.text_edit_focused;
      let t = Tokens::get(&ctx);
      let lang = app.ui.language;
@@ -2057,12 +2066,7 @@ index 194533d3..32629368 100644
 +        });
 +    });
 +    bs.text_edit_focused = ctx.text_edit_focused();
-+    if !typing
-+        && app.dialog.is_none()
-+        && app.message.is_none()
-+        && !egui::Popup::is_any_open(&ctx)
-+        && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
-+    {
++    if !typing && app.dialog.is_none() && app.message.is_none() && !egui::Popup::is_any_open(&ctx) && crate::framework::consume_escape(&ctx) {
 +        out.close = true;
 +        out.back = true;
 +    }
@@ -2150,7 +2154,7 @@ index 194533d3..32629368 100644
      let (nav_bg, nav_text, nav_sel) =
          if t.dark { (t.accent_soft, t.text, Color32::from_white_alpha(30)) } else { (t.accent, Color32::WHITE, Color32::from_black_alpha(46)) };
      egui::Panel::left("backstage_nav")
-@@ -189,19 +323,16 @@ pub fn show(app: &mut SheetApp, ui: &mut Ui) {
+@@ -214,19 +343,16 @@ pub fn show(app: &mut SheetApp, ui: &mut Ui) {
                  out.page = Some(Page::Info);
              }
              if nav_item(ui, Icon::Save, lang.tr("Save"), false, nav_text, nav_sel).clicked() {
@@ -2173,7 +2177,7 @@ index 194533d3..32629368 100644
              }
              // Bottom up: Account sits just above Options, as in Excel.
              ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-@@ -212,44 +343,6 @@ pub fn show(app: &mut SheetApp, ui: &mut Ui) {
+@@ -237,39 +363,6 @@ pub fn show(app: &mut SheetApp, ui: &mut Ui) {
                  }
              });
          });
@@ -2198,12 +2202,7 @@ index 194533d3..32629368 100644
 -        });
 -    });
 -    bs.text_edit_focused = ctx.text_edit_focused();
--    if !typing
--        && app.dialog.is_none()
--        && app.message.is_none()
--        && !egui::Popup::is_any_open(&ctx)
--        && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
--    {
+-    if !typing && app.dialog.is_none() && app.message.is_none() && !egui::Popup::is_any_open(&ctx) && crate::framework::consume_escape(&ctx) {
 -        out.close = true;
 -    }
 -    if let Some(page) = out.page {
@@ -2218,7 +2217,7 @@ index 194533d3..32629368 100644
  }
  
  /// Save: saves a workbook that has a file and returns to the sheet; a new workbook goes to the
-@@ -305,12 +398,14 @@ fn dim(ui: &mut Ui, text: &str) {
+@@ -325,12 +418,14 @@ fn dim(ui: &mut Ui, text: &str) {
  }
  
  /// A new-workbook tile: a small sheet drawn in code over its name.
@@ -2236,7 +2235,7 @@ index 194533d3..32629368 100644
      p.rect_filled(thumb, 4.0, t.grid_bg);
      let edge = if resp.hovered() { Stroke::new(2.0, t.accent) } else { Stroke::new(1.0, t.ribbon_border) };
      let inner = thumb.shrink(10.0);
-@@ -345,14 +440,17 @@ fn tile(ui: &mut Ui, label: &str, sample: Option<usize>) -> egui::Response {
+@@ -365,14 +460,17 @@ fn tile(ui: &mut Ui, label: &str, sample: Option<usize>) -> egui::Response {
  /// Blank workbook and the built-in samples.
  fn new_tiles(app: &mut SheetApp, ui: &mut Ui, out: &mut Outcome) {
      let lang = app.ui.language;
@@ -2257,7 +2256,7 @@ index 194533d3..32629368 100644
                  app.run_or_alert("file.new", json!({"sample": name}));
                  out.close = true;
              }
-@@ -381,6 +479,9 @@ fn recent_list(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Ou
+@@ -401,6 +499,9 @@ fn recent_list(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Ou
          return;
      }
      let width = ui.available_width().min(CONTENT_W);
@@ -2267,7 +2266,7 @@ index 194533d3..32629368 100644
      // What the file system has said so far; the rest arrives in later frames (see `RecentFiles`).
      let known = bs.recent.known(ui.ctx(), &app.ui.recent);
      // The web build has no files to ask about, and a narrow window leaves the names their room.
-@@ -398,7 +499,7 @@ fn recent_list(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Ou
+@@ -418,7 +519,7 @@ fn recent_list(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Ou
      let now = crate::now_ms() / 1000.0;
      for path in app.ui.recent.iter().take(limit).cloned().collect::<Vec<_>>() {
          let (name, folder) = split_path(&path);
@@ -2276,7 +2275,7 @@ index 194533d3..32629368 100644
          resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
          let p = ui.painter();
          if resp.hovered() {
-@@ -408,8 +509,8 @@ fn recent_list(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Ou
+@@ -428,8 +529,8 @@ fn recent_list(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Ou
          // A long name or folder stops short of the column instead of running under it.
          let room = if modified_w > 0.0 { rect.right() - modified_w - 14.0 } else { rect.right() };
          let text = p.with_clip_rect(Rect::from_min_max(rect.min, pos2(room, rect.bottom())).intersect(p.clip_rect()));
@@ -2287,7 +2286,7 @@ index 194533d3..32629368 100644
          if modified_w > 0.0 {
              let (words, color) = match known.get(&path) {
                  Some(Modified::At(seconds)) => (age(lang, now - seconds), t.text_dim),
-@@ -521,9 +622,38 @@ fn age(lang: Language, seconds: f64) -> String {
+@@ -541,9 +642,38 @@ fn age(lang: Language, seconds: f64) -> String {
  }
  
  /// A large clickable row (icon, title, one-line description).
@@ -2326,7 +2325,7 @@ index 194533d3..32629368 100644
      let (rect, resp) = ui.allocate_exact_size(vec2(width, 56.0), Sense::click());
      resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
      let p = ui.painter();
-@@ -561,7 +691,8 @@ fn home(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Outcome)
+@@ -581,7 +711,8 @@ fn home(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Outcome)
      recent_list(app, ui, bs, out, 8);
      if app.ui.recent.len() > 8 {
          ui.add_space(6.0);
@@ -2336,7 +2335,7 @@ index 194533d3..32629368 100644
              out.page = Some(Page::Open);
          }
      }
-@@ -573,7 +704,12 @@ fn new_page(app: &mut SheetApp, ui: &mut Ui, out: &mut Outcome) {
+@@ -593,7 +724,12 @@ fn new_page(app: &mut SheetApp, ui: &mut Ui, out: &mut Outcome) {
  
  fn open_page(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Outcome) {
      let lang = app.ui.language;
@@ -2350,7 +2349,7 @@ index 194533d3..32629368 100644
          let before = app.session.active().map(|d| d.uid);
          app.open_dialog("open", json!({}));
          // Desktop pickers return at once; the web picker delivers later (see `SheetApp::logic`).
-@@ -628,24 +764,57 @@ fn info(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage) {
+@@ -648,24 +784,57 @@ fn info(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage) {
          });
      });
      ui.add_space(18.0);
@@ -2421,13 +2420,13 @@ index 194533d3..32629368 100644
      egui::Grid::new("backstage_props").num_columns(2).spacing(vec2(18.0, 8.0)).show(ui, |ui| {
          ui.label(RichText::new(lang.tr("Location")).color(t.text_dim));
          ui.label(path.as_deref().unwrap_or(lang.tr("Not saved yet")));
-@@ -679,26 +848,64 @@ fn save_as(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Outcom
+@@ -699,26 +868,64 @@ fn save_as(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Outcom
      ui.add_space(14.0);
      let fmt = bs.save_format;
      let current = SAVE_TYPES.iter().find(|(ext, _)| *ext == fmt).map_or("Excel Workbook (*.xlsx)", |(_, label)| *label);
 -    ui.horizontal(|ui| {
 -        let label = ui.label(lang.tr("Save as type"));
--        craft_ui::ComboBox::from_id_salt("backstage_save_type")
+-        egui::ComboBox::from_id_salt("backstage_save_type")
 -            .width(280.0)
 -            .selected_text(lang.tr(current))
 -            .show_ui(ui, |ui| {
@@ -2471,7 +2470,7 @@ index 194533d3..32629368 100644
 +        ui.horizontal(|ui| {
 +            let label = ui.label(lang.tr("Save as type"));
 +            let width = if crate::phone::active(ui.ctx()) { ui.available_width() } else { 280.0 };
-+            craft_ui::ComboBox::from_id_salt("backstage_save_type")
++            egui::ComboBox::from_id_salt("backstage_save_type")
 +                .width(width)
 +                .selected_text(lang.tr(current))
 +                .show_ui(ui, |ui| {
@@ -2506,7 +2505,7 @@ index 194533d3..32629368 100644
              let before = app.session.active().map(|d| (d.path.clone(), d.is_dirty()));
              app.open_dialog("saveAs", json!({}));
 diff --git a/crates/ui-egui/src/backstage/options.rs b/crates/ui-egui/src/backstage/options.rs
-index faef32a5..6fa53ad6 100644
+index fd68ea07..3046e91a 100644
 --- a/crates/ui-egui/src/backstage/options.rs
 +++ b/crates/ui-egui/src/backstage/options.rs
 @@ -1,4 +1,7 @@
@@ -2723,7 +2722,7 @@ index faef32a5..6fa53ad6 100644
 -            "dark" => "Dark",
 -            _ => "Light",
 -        };
--        craft_ui::ComboBox::from_id_salt("backstage_theme")
+-        egui::ComboBox::from_id_salt("backstage_theme")
 -            .width(160.0)
 -            .selected_text(lang.tr(current))
 -            .show_ui(ui, |ui| {
@@ -2746,7 +2745,7 @@ index faef32a5..6fa53ad6 100644
 +                "dark" => "Dark",
 +                _ => "Light",
 +            };
-+            craft_ui::ComboBox::from_id_salt("backstage_theme")
++            egui::ComboBox::from_id_salt("backstage_theme")
 +                .width(width)
 +                .selected_text(lang.tr(current))
 +                .show_ui(ui, |ui| {
@@ -2769,7 +2768,7 @@ index faef32a5..6fa53ad6 100644
 +        if phone {
 +            ui.end_row();
 +        }
-         craft_ui::ComboBox::from_id_salt("backstage_language")
+         egui::ComboBox::from_id_salt("backstage_language")
 -            .width(160.0)
 +            .width(width)
              .selected_text(lang.name())
@@ -2785,10 +2784,10 @@ index faef32a5..6fa53ad6 100644
      }
      // Maximum Iterations and Maximum Change apply only while iteration is on, as in Excel.
 diff --git a/crates/ui-egui/src/backstage/print.rs b/crates/ui-egui/src/backstage/print.rs
-index bcfe0417..3584aac8 100644
+index a15c0370..f804fcfb 100644
 --- a/crates/ui-egui/src/backstage/print.rs
 +++ b/crates/ui-egui/src/backstage/print.rs
-@@ -20,6 +20,9 @@ pub(super) fn print(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &m
+@@ -29,6 +29,9 @@ pub(super) fn print(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &m
          bs.preview = Some((key, preview));
      }
      let pages: Vec<Json> = bs.preview.as_ref().and_then(|(_, p)| p.get("pageList")).and_then(Json::as_array).cloned().unwrap_or_default();
@@ -2797,8 +2796,8 @@ index bcfe0417..3584aac8 100644
 +    }
      ui.horizontal_top(|ui| {
          ui.vertical(|ui| {
-             ui.set_width(250.0);
-@@ -168,3 +171,55 @@ fn paint_page(p: &egui::Painter, rect: Rect, paper_w: f32, page: &Json, wb: &gri
+             ui.set_width(340.0);
+@@ -176,3 +179,54 @@ fn paint_page(p: &egui::Painter, rect: Rect, paper_w: f32, page: &Json, wb: &gri
          y += h;
      }
  }
@@ -2812,15 +2811,14 @@ index bcfe0417..3584aac8 100644
 +    dim(ui, lang.tr("Printing goes through a PDF. Save the PDF, then print it from a PDF viewer."));
 +    ui.add_space(12.0);
 +    let label = ui.label(egui::RichText::new(lang.tr("Print What")).color(t.text_dim));
-+    let scope = if bs.print_all { "Print Entire Workbook" } else { "Print Active Sheets" };
-+    craft_ui::ComboBox::from_id_salt("backstage_print_scope")
++    egui::ComboBox::from_id_salt("backstage_print_scope")
 +        .width(ui.available_width())
-+        .height(crate::phone::TOUCH_H * 3.0)
-+        .selected_text(lang.tr(scope))
++        .height(crate::phone::TOUCH_H * 4.0)
++        .selected_text(lang.tr(bs.print_scope.label()))
 +        .show_ui(ui, |ui| {
-+            for (all, label) in [(false, "Print Active Sheets"), (true, "Print Entire Workbook")] {
-+                if ui.selectable_label(bs.print_all == all, lang.tr(label)).clicked() {
-+                    bs.print_all = all;
++            for scope in PrintScope::ALL {
++                if ui.selectable_label(bs.print_scope == scope, lang.tr(scope.label())).clicked() {
++                    bs.print_scope = scope;
 +                    bs.preview_page = 0;
 +                }
 +            }
@@ -2855,10 +2853,10 @@ index bcfe0417..3584aac8 100644
 +    }
 +}
 diff --git a/crates/ui-egui/src/chartview.rs b/crates/ui-egui/src/chartview.rs
-index dbfba039..1eef989a 100644
+index 7d91d718..211c2e39 100644
 --- a/crates/ui-egui/src/chartview.rs
 +++ b/crates/ui-egui/src/chartview.rs
-@@ -526,13 +526,13 @@ pub fn object_rect(geo: &Geo, sh: &Sheet, o: ObjRef) -> Option<Rect> {
+@@ -648,7 +648,7 @@ pub fn object_rect(geo: &Geo, sh: &Sheet, o: ObjRef) -> Option<Rect> {
  /// reach a little outside their object, so they win over [`hit`], but like it only over the cell
  /// area: a handle that lies under the headers, the formula bar or a scroll bar leaves the press
  /// to them. Nothing while objects are hidden.
@@ -2867,15 +2865,17 @@ index dbfba039..1eef989a 100644
      if !geo.cells.contains(p) || app.session.active().is_some_and(|d| objects_hidden(&d.wb)) {
          return None;
      }
-     let o = app.selected_object?;
-     let r = object_rect(geo, sh, o)?;
--    crate::objects::handle_at(r, p).map(|h| (o, r, h))
-+    crate::objects::handle_at(r, p, touch).map(|h| (o, r, h))
+@@ -658,7 +658,7 @@ pub fn selected_handle(app: &SheetApp, geo: &Geo, sh: &Sheet, p: Pos2) -> Option
+     if !resizes {
+         return None;
+     }
+-    crate::objects::handle_at(r, crate::frame::turn(p, r.center(), -deg)).map(|h| (o, r, h))
++    crate::objects::handle_at(r, crate::frame::turn(p, r.center(), -deg), touch).map(|h| (o, r, h))
  }
  
- /// The topmost object under `p` and its rect: form controls paint on top, so they are hit first,
+ /// The selected object and its rect when `p` is on its rotation handle.
 diff --git a/crates/ui-egui/src/control.rs b/crates/ui-egui/src/control.rs
-index 602d5ccd..e324b55c 100644
+index e882a98d..77730d4c 100644
 --- a/crates/ui-egui/src/control.rs
 +++ b/crates/ui-egui/src/control.rs
 @@ -271,6 +271,7 @@ pub fn handle(app: &mut SheetApp, ctx: &egui::Context, method: &str, p: &Json) -
@@ -2887,10 +2887,10 @@ index 602d5ccd..e324b55c 100644
                  ("options.autoComplete", "Enable AutoComplete for cell values", "{on?: bool} (toggles without it) → {on}"),
                  ("options.highlightActiveRow", "Highlight the active cell's row", "{on?: bool} (toggles without it) → {on}"),
 diff --git a/crates/ui-egui/src/dialogs.rs b/crates/ui-egui/src/dialogs.rs
-index 47b21530..c210f66f 100644
+index f5268610..9bd79801 100644
 --- a/crates/ui-egui/src/dialogs.rs
 +++ b/crates/ui-egui/src/dialogs.rs
-@@ -343,13 +343,20 @@ impl Dialog {
+@@ -349,13 +349,20 @@ impl Dialog {
                  vec![Number { key: "width", label: "Standard column width (pixels):" }],
                  json!({"width": 64}),
              ),
@@ -2919,10 +2919,10 @@ index 47b21530..c210f66f 100644
                  let sheets: Vec<String> = app.session.active().map(|d| d.wb.sheets.iter().map(|s| s.name.clone()).collect()).unwrap_or_default();
                  let mut d = Dialog::form(
 diff --git a/crates/ui-egui/src/dialogs/about.rs b/crates/ui-egui/src/dialogs/about.rs
-index a95878e9..1dfb6c72 100644
+index c48c6249..3d9c9535 100644
 --- a/crates/ui-egui/src/dialogs/about.rs
 +++ b/crates/ui-egui/src/dialogs/about.rs
-@@ -21,6 +21,13 @@ pub(super) fn about(ui: &mut egui::Ui, d: &mut Dialog) {
+@@ -24,6 +24,13 @@ pub(super) fn about(ui: &mut egui::Ui, d: &mut Dialog) {
              ui.label("A clean-room, open-source, Rust-native spreadsheet. Part of ArtCraft.");
              ui.hyperlink_to("getartcraft.com/apps/gridcraft", "https://getartcraft.com/apps/gridcraft");
              ui.hyperlink_to("Join the ArtCraft Discord", "https://discord.gg/artcraft");
@@ -2937,7 +2937,7 @@ index a95878e9..1dfb6c72 100644
      }
  }
 diff --git a/crates/ui-egui/src/dialogs/analysis.rs b/crates/ui-egui/src/dialogs/analysis.rs
-index 6a49cdaa..c3b462f8 100644
+index a2e022da..cafae11d 100644
 --- a/crates/ui-egui/src/dialogs/analysis.rs
 +++ b/crates/ui-egui/src/dialogs/analysis.rs
 @@ -11,7 +11,7 @@ pub(super) fn goal_seek(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, c
@@ -2949,7 +2949,7 @@ index 6a49cdaa..c3b462f8 100644
              d.values.insert("to".into(), json!(to));
          }
          ui.end_row();
-@@ -299,7 +299,7 @@ pub(super) fn analysis_toolpak(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Di
+@@ -302,7 +302,7 @@ pub(super) fn analysis_toolpak(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Di
                  }
              } else {
                  let mut t = d.values.get(key).and_then(Json::as_str).unwrap_or("").to_string();
@@ -2958,7 +2958,7 @@ index 6a49cdaa..c3b462f8 100644
                      d.values.insert(key.into(), json!(t));
                      d.values.insert("outputTo".into(), json!(choice));
                  }
-@@ -446,7 +446,7 @@ pub(super) fn solver(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, conf
+@@ -449,7 +449,7 @@ pub(super) fn solver(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, conf
      let text = |d: &Dialog, k: &str| d.values.get(k).map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())).unwrap_or_default();
      let edit = |ui: &mut egui::Ui, d: &mut Dialog, k: &str, width: f32, label: &str| {
          let mut t = text(d, k);
@@ -2967,7 +2967,7 @@ index 6a49cdaa..c3b462f8 100644
              d.values.insert(k.into(), json!(t));
          }
      };
-@@ -454,12 +454,12 @@ pub(super) fn solver(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, conf
+@@ -457,12 +457,12 @@ pub(super) fn solver(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, conf
          solver_options(ui, d, edit);
          return;
      }
@@ -2982,7 +2982,7 @@ index 6a49cdaa..c3b462f8 100644
          ui.label("To:");
          for (g, label) in [("max", "Max"), ("min", "Min"), ("value", "Value Of:")] {
              if ui.radio(goal == g, label).clicked() {
-@@ -469,7 +469,9 @@ pub(super) fn solver(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, conf
+@@ -472,7 +472,9 @@ pub(super) fn solver(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, conf
          edit(ui, d, "value", 80.0, "Value Of:");
      });
      let l = ui.label("By Changing Variable Cells:");
@@ -2993,7 +2993,7 @@ index 6a49cdaa..c3b462f8 100644
      ui.label("Subject to the Constraints:");
      let list: Vec<String> = d
          .values
-@@ -478,7 +480,7 @@ pub(super) fn solver(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, conf
+@@ -481,7 +483,7 @@ pub(super) fn solver(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, conf
          .map(|a| a.iter().map(|c| c.as_str().map(str::to_string).unwrap_or_else(|| c.to_string())).collect())
          .unwrap_or_default();
      egui::Frame::group(ui.style()).show(ui, |ui| {
@@ -3002,7 +3002,7 @@ index 6a49cdaa..c3b462f8 100644
          egui::ScrollArea::vertical().max_height(110.0).show(ui, |ui| {
              for (i, c) in list.iter().enumerate() {
                  if ui.selectable_label(d.list_index == i, c).clicked() {
-@@ -487,7 +489,8 @@ pub(super) fn solver(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, conf
+@@ -490,7 +492,8 @@ pub(super) fn solver(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, conf
              }
          });
      });
@@ -3011,8 +3011,8 @@ index 6a49cdaa..c3b462f8 100644
 +    crate::phone::field_row(ui, |ui| {
          ref_edit(app, ui, d, "newLhs", RefLabel::Named("Constraint Cell Reference"), 130.0);
          let op = text(d, "newOp");
-         craft_ui::ComboBox::from_id_salt("solverOp")
-@@ -525,11 +528,11 @@ pub(super) fn solver(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, conf
+         egui::ComboBox::from_id_salt("solverOp")
+@@ -528,11 +531,11 @@ pub(super) fn solver(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, conf
          }
      });
      let mut nonneg = d.values.get("nonNegative").and_then(Json::as_bool).unwrap_or(true);
@@ -3026,7 +3026,7 @@ index 6a49cdaa..c3b462f8 100644
          ui.label("Select a Solving Method:");
          let label = |m: &str| match m {
              "simplex" => "Simplex LP",
-@@ -557,7 +560,7 @@ pub(super) fn solver(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, conf
+@@ -560,7 +563,7 @@ pub(super) fn solver(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, conf
          .small(),
      );
      ui.add_space(4.0);
@@ -3035,7 +3035,7 @@ index 6a49cdaa..c3b462f8 100644
          if ui.button("Reset All").clicked() && at_home(app, d) {
              match app.run("data.solverReset", json!({})) {
                  Ok(_) => {
-@@ -594,7 +597,7 @@ pub(super) fn solver(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, conf
+@@ -597,7 +600,7 @@ pub(super) fn solver(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, conf
          }
      });
      if d.values.get("modelArea").and_then(Json::as_bool) == Some(true) {
@@ -3044,7 +3044,7 @@ index 6a49cdaa..c3b462f8 100644
              let l = ui.label("Model Range:");
              ref_edit(app, ui, d, "modelRange", RefLabel::By(l.id), 170.0);
              let range = text(d, "modelRange");
-@@ -648,7 +651,7 @@ pub(super) fn solver(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, conf
+@@ -651,7 +654,7 @@ pub(super) fn solver(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, conf
      // A row as tall as the buttons (see `ok_cancel`): the Load/Save area and the notes can make
      // the form shorter, and a right-to-left layout straight in the window would fill what is
      // left.
@@ -3054,10 +3054,10 @@ index 6a49cdaa..c3b462f8 100644
              let t = crate::theme::Tokens::get(ui.ctx());
              let solve = ui.add(egui::Button::new(egui::RichText::new("  Solve  ").color(t.on_accent)).fill(t.accent));
 diff --git a/crates/ui-egui/src/dialogs/charts.rs b/crates/ui-egui/src/dialogs/charts.rs
-index 039b8b0f..23b4c77d 100644
+index 35ce03cf..6197cce9 100644
 --- a/crates/ui-egui/src/dialogs/charts.rs
 +++ b/crates/ui-egui/src/dialogs/charts.rs
-@@ -128,7 +128,7 @@ pub(super) fn select_data(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog,
+@@ -130,7 +130,7 @@ pub(super) fn select_data(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog,
      let edit = |ui: &mut egui::Ui, d: &mut Dialog, key: &str, label: &str| {
          let label = ui.label(label);
          let mut v = text(d, key);
@@ -3082,29 +3082,11 @@ index 44b518ff..0b2118df 100644
  
      if !d.focus_initialized {
          r.request_focus();
-diff --git a/crates/ui-egui/src/dialogs/data.rs b/crates/ui-egui/src/dialogs/data.rs
-index e57a90c4..df7c0029 100644
---- a/crates/ui-egui/src/dialogs/data.rs
-+++ b/crates/ui-egui/src/dialogs/data.rs
-@@ -212,11 +212,11 @@ pub(super) fn sort(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, confir
-         .unwrap_or_default();
-     let mut remove = None;
-     for (i, lv) in levels.iter_mut().enumerate() {
--        ui.horizontal(|ui| {
-+        crate::phone::wrap_row(ui, |ui| {
-             let label = ui.label(lang.tr(if i == 0 { "Sort by" } else { "Then by" }));
-             let mut col = lv["column"].as_str().unwrap_or("A").to_string();
-             if columns.is_empty() {
--                ui.add(egui::TextEdit::singleline(&mut col).desired_width(50.0)).labelled_by(label.id);
-+                ui.add(crate::phone::touch_edit(ui, egui::TextEdit::singleline(&mut col).desired_width(50.0))).labelled_by(label.id);
-             } else {
-                 // The closed box shows the same "B: Revenue" label as the list, not the bare letter (#3446).
-                 let shown =
 diff --git a/crates/ui-egui/src/dialogs/find.rs b/crates/ui-egui/src/dialogs/find.rs
-index 394cf521..eed4f9db 100644
+index 9d67aeaa..88ce3609 100644
 --- a/crates/ui-egui/src/dialogs/find.rs
 +++ b/crates/ui-egui/src/dialogs/find.rs
-@@ -12,9 +12,10 @@ pub(super) fn find(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog) {
+@@ -27,9 +27,10 @@ pub(super) fn find(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog) {
      });
      let mut what = d.values.get("what").and_then(Json::as_str).unwrap_or("").to_string();
      let mut with = d.values.get("with").and_then(Json::as_str).unwrap_or("").to_string();
@@ -3117,7 +3099,7 @@ index 394cf521..eed4f9db 100644
          // Like Excel, the cursor starts in "Find what" - asked for once, so clicking another field still works.
          if !d.values.contains_key("focused") {
              r.request_focus();
-@@ -22,19 +23,26 @@ pub(super) fn find(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog) {
+@@ -37,19 +38,26 @@ pub(super) fn find(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog) {
          }
      });
      if d.tab == "Replace" {
@@ -3151,7 +3133,7 @@ index 394cf521..eed4f9db 100644
      d.values.insert("what".into(), json!(what));
      d.values.insert("with".into(), json!(with));
      d.values.insert("matchCase".into(), json!(case));
-@@ -146,7 +154,7 @@ pub(super) fn go_to(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, confi
+@@ -161,7 +169,7 @@ pub(super) fn go_to(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, confi
      let mut r = d.values.get("reference").and_then(Json::as_str).unwrap_or("").to_string();
      ui.horizontal(|ui| {
          let label = ui.label(lang.tr("Reference:"));
@@ -3161,7 +3143,7 @@ index 394cf521..eed4f9db 100644
      d.values.insert("reference".into(), json!(r.clone()));
      if ui.button("Special…").clicked() {
 diff --git a/crates/ui-egui/src/dialogs/format_cells.rs b/crates/ui-egui/src/dialogs/format_cells.rs
-index ed8153f1..1f50db63 100644
+index 156ec202..845a356b 100644
 --- a/crates/ui-egui/src/dialogs/format_cells.rs
 +++ b/crates/ui-egui/src/dialogs/format_cells.rs
 @@ -7,19 +7,23 @@ pub(super) fn format_cells(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog
@@ -3240,7 +3222,7 @@ index ed8153f1..1f50db63 100644
 +                // and the preset codes (the shared shell's dialog rules).
 +                let current = NAMES.iter().find(|n| gridcraft_engine::cmd::format::format_code_for(n) == code).copied().unwrap_or("Custom");
 +                let label = ui.label(egui::RichText::new(lang.tr("Category:")).strong());
-+                craft_ui::ComboBox::from_id_salt("format_cells_category")
++                egui::ComboBox::from_id_salt("format_cells_category")
 +                    .width(ui.available_width())
 +                    .height(row_h * 6.0)
 +                    .selected_text(lang.tr(current))
@@ -3366,7 +3348,7 @@ index ed8153f1..1f50db63 100644
          }
          "Alignment" => {
 diff --git a/crates/ui-egui/src/dialogs/insert_function.rs b/crates/ui-egui/src/dialogs/insert_function.rs
-index 38a695a8..faf7d2dc 100644
+index 022c7cd7..eff93e1b 100644
 --- a/crates/ui-egui/src/dialogs/insert_function.rs
 +++ b/crates/ui-egui/src/dialogs/insert_function.rs
 @@ -7,9 +7,15 @@ use super::{Dialog, Json, SheetApp, json, vec2};
@@ -3396,7 +3378,7 @@ index 38a695a8..faf7d2dc 100644
 +    let picker = crate::phone::field_row(ui, |ui| {
          let label = ui.label(language.tr("Or select a category:"));
 +        let w = if crate::phone::active(ui.ctx()) { ui.available_width() } else { 220.0 };
-         craft_ui::ComboBox::from_id_salt("insertFunctionCategory")
+         egui::ComboBox::from_id_salt("insertFunctionCategory")
 -            .width(220.0)
 +            .width(w)
              .selected_text(language.tr(&category))
@@ -3484,10 +3466,10 @@ index 253729b2..1d559d2c 100644
      });
      ui.add_space(8.0);
 diff --git a/crates/ui-egui/src/dialogs/ref_edit.rs b/crates/ui-egui/src/dialogs/ref_edit.rs
-index 3aa22dcf..0376ef60 100644
+index b14ab66b..f55dbd7b 100644
 --- a/crates/ui-egui/src/dialogs/ref_edit.rs
 +++ b/crates/ui-egui/src/dialogs/ref_edit.rs
-@@ -349,7 +349,7 @@ pub(super) fn ref_edit(app: &SheetApp, ui: &mut egui::Ui, d: &mut Dialog, key: &
+@@ -351,7 +351,7 @@ pub(super) fn ref_edit(app: &SheetApp, ui: &mut egui::Ui, d: &mut Dialog, key: &
      let collapsed = d.refs.collapsed.as_deref() == Some(key);
      ui.horizontal(|ui| {
          let id = ref_edit_id(key);
@@ -3497,10 +3479,10 @@ index 3aa22dcf..0376ef60 100644
              RefLabel::By(label) => r.labelled_by(label),
              RefLabel::Named(name) => r.accessible_name(lang.tr(name)),
 diff --git a/crates/ui-egui/src/dialogs/show.rs b/crates/ui-egui/src/dialogs/show.rs
-index e4cd5bb2..e2ad8fb5 100644
+index d2f1f0bf..63aa3819 100644
 --- a/crates/ui-egui/src/dialogs/show.rs
 +++ b/crates/ui-egui/src/dialogs/show.rs
-@@ -121,25 +121,256 @@ pub(crate) fn build_params(d: &Dialog) -> Json {
+@@ -122,6 +122,249 @@ pub(crate) fn build_params(d: &Dialog) -> Json {
      v
  }
  
@@ -3524,6 +3506,7 @@ index e4cd5bb2..e2ad8fb5 100644
 +        "nameManager" => name_manager(app, ui, d, open),
 +        "pasteName" => paste_name(app, ui, d, confirm, open),
 +        "manageRules" => manage_rules(app, ui),
++        "newFormattingRule" => super::cond_format_rules::new_formatting_rule(ui, d, confirm, open),
 +        "recommendedCharts" => recommended_charts(app, ui, d, confirm, open),
 +        "selectData" => select_data(app, ui, d, confirm, open),
 +        "commandSearch" => command_search(app, ui, d, confirm),
@@ -3746,6 +3729,10 @@ index e4cd5bb2..e2ad8fb5 100644
 +    }
 +}
 +
+ fn command_error(app: &mut SheetApp, d: &mut Dialog, e: String) {
+     if d.name == "analysisToolPak" && e.contains(gridcraft_engine::cmd::analysis::OVERWRITE_ERROR) {
+         // Data Analysis asks before replacing data in its output range.
+@@ -146,22 +389,11 @@ fn command_error(app: &mut SheetApp, d: &mut Dialog, e: String) {
  /// Takes and draws the active dialog, dispatches its body by name, consumes picture-inbox results, runs OK/confirm commands, handles Esc/close and restores the back-dialog stack.
  pub fn show(app: &mut SheetApp, ctx: &egui::Context) {
      let Some(mut d) = app.dialog.take() else { return };
@@ -3770,9 +3757,9 @@ index e4cd5bb2..e2ad8fb5 100644
      if d.name == "pasteSpecial" {
          paste_special_shortcuts(&mut d, ctx);
      }
-@@ -175,211 +406,26 @@ pub fn show(app: &mut SheetApp, ctx: &egui::Context) {
-         _ => window,
+@@ -198,212 +430,26 @@ pub fn show(app: &mut SheetApp, ctx: &egui::Context) {
      };
+     let window = super::sort_dialog::window(window, &d.name, ctx, app.ui.language);
      let (window, collapsed) = place_window(app, ctx, &mut d, window, window_id);
 -    let shown = window.show(ctx, |ui| {
 -            if let Some(key) = &collapsed {
@@ -3793,6 +3780,7 @@ index e4cd5bb2..e2ad8fb5 100644
 -                "nameManager" => name_manager(app, ui, &mut d, &mut open),
 -                "pasteName" => paste_name(app, ui, &mut d, &mut confirm, &mut open),
 -                "manageRules" => manage_rules(app, ui),
+-                "newFormattingRule" => super::cond_format_rules::new_formatting_rule(ui, &mut d, &mut confirm, &mut open),
 -                "recommendedCharts" => recommended_charts(app, ui, &mut d, &mut confirm, &mut open),
 -                "selectData" => select_data(app, ui, &mut d, &mut confirm, &mut open),
 -                "commandSearch" => command_search(app, ui, &mut d, &mut confirm),
@@ -4001,15 +3989,15 @@ index e4cd5bb2..e2ad8fb5 100644
      window_shown(ctx, &mut d, collapsed.is_some(), shown.map(|r| r.response.rect));
      // Hyperlinks inside dialogs (About ▸ Contributors) open through the host's `open_url`, since
      // the native shell has no browser integration of its own.
-@@ -523,6 +569,16 @@ pub(super) fn open_confirmed_link(app: &mut SheetApp, d: &Dialog) -> Result<(),
- }
+@@ -544,6 +590,16 @@ pub(super) fn ok_cancel(ui: &mut egui::Ui, confirm: &mut bool, open: &mut bool)
  
- pub(super) fn ok_cancel(ui: &mut egui::Ui, confirm: &mut bool, open: &mut bool) {
+ /// Like [`ok_cancel`], but OK (and Enter) do nothing while `enabled` is false.
+ pub(super) fn ok_cancel_enabled(ui: &mut egui::Ui, confirm: &mut bool, open: &mut bool, enabled: bool) {
 +    // On the phone the pair is pinned at the bottom of the sheet: Cancel left, OK right.
 +    let lang = crate::i18n::current(ui.ctx());
-+    if let Some(clicked) = crate::phone::footer_row(ui, &[lang.tr("Cancel"), lang.tr("OK")], 1, true) {
++    if let Some(clicked) = crate::phone::footer_row(ui, &[lang.tr("Cancel"), lang.tr("OK")], 1, enabled) {
 +        match clicked {
-+            Some(1) => *confirm = true,
++            Some(1) if enabled => *confirm = true,
 +            Some(0) => *open = false,
 +            _ => {}
 +        }
@@ -4018,7 +4006,7 @@ index e4cd5bb2..e2ad8fb5 100644
      ui.add_space(8.0);
      // A row as tall as the buttons: a right-to-left layout straight in the window takes all the
      // height it is offered, which stretched every form dialog to the screen's height.
-@@ -606,7 +662,7 @@ pub(super) fn form_fields(app: &SheetApp, ui: &mut egui::Ui, d: &mut Dialog) {
+@@ -630,7 +686,7 @@ pub(super) fn form_fields(app: &SheetApp, ui: &mut egui::Ui, d: &mut Dialog) {
                          let r = if multiline {
                              ui.add(egui::TextEdit::multiline(&mut s).desired_rows(4).desired_width(320.0)).labelled_by(label.id)
                          } else {
@@ -4027,7 +4015,7 @@ index e4cd5bb2..e2ad8fb5 100644
                          };
                          take_first_focus(d, &r);
                          if r.changed() {
-@@ -628,7 +684,10 @@ pub(super) fn form_fields(app: &SheetApp, ui: &mut egui::Ui, d: &mut Dialog) {
+@@ -652,7 +708,10 @@ pub(super) fn form_fields(app: &SheetApp, ui: &mut egui::Ui, d: &mut Dialog) {
                      ui.vertical(|ui| {
                          let label = ui.label(lang.tr(label));
                          let mut s = d.values.get(key).and_then(Json::as_str).unwrap_or_default().to_string();
@@ -4039,6 +4027,83 @@ index e4cd5bb2..e2ad8fb5 100644
                          {
                              d.values.insert(key.into(), json!(s));
                          }
+diff --git a/crates/ui-egui/src/dialogs/sort_dialog.rs b/crates/ui-egui/src/dialogs/sort_dialog.rs
+index 16fd5ae4..00df568a 100644
+--- a/crates/ui-egui/src/dialogs/sort_dialog.rs
++++ b/crates/ui-egui/src/dialogs/sort_dialog.rs
+@@ -245,9 +245,14 @@ pub(super) fn sort(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, confir
+             levels.swap(selected, selected + 1);
+             selected += 1;
+         }
+-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
++        // On the phone the checkbox wraps to its own line instead of being pushed to the right end.
++        if crate::phone::active(ui.ctx()) {
+             ui.checkbox(&mut header, lang.tr("My list has headers"));
+-        });
++        } else {
++            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
++                ui.checkbox(&mut header, lang.tr("My list has headers"));
++            });
++        }
+     });
+     d.values.insert("header".into(), json!(header));
+     if header != was_header
+@@ -295,26 +300,31 @@ fn levels_table(ui: &mut egui::Ui, levels: &mut [Json], selected: &mut usize, ch
+         .iter()
+         .map(|key| ui.painter().layout_no_wrap(lang.tr(key).to_string(), font.clone(), egui::Color32::PLACEHOLDER).size().x.ceil() + 4.0)
+         .fold(64.0, f32::max);
+-    let row_h = 26.0;
++    // The phone stacks each level: its label, then the three pickers one under the other, full width.
++    let phone = crate::phone::active(ui.ctx());
++    let row_h = if phone { 4.0 * (crate::phone::TOUCH_H + ui.spacing().item_spacing.y) } else { 26.0 };
+     let rest = (ui.available_width() - 16.0 - label_w - 3.0 * gap).max(300.0);
+-    let w = rest / 3.0;
++    let w = if phone { ui.available_width() - 8.0 } else { rest / 3.0 };
++    let label_w = if phone { w } else { label_w };
+     let cell = |ui: &mut egui::Ui, w: f32, h: f32, add: &mut dyn FnMut(&mut egui::Ui)| {
+         ui.allocate_ui_with_layout(vec2(w, h), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+             ui.set_min_size(vec2(w, h));
+             add(ui);
+         });
+     };
+-    ui.horizontal(|ui| {
+-        cell(ui, label_w + gap + w, 18.0, &mut |ui| {
+-            ui.strong(lang.tr("Sort|Column"));
+-        });
+-        cell(ui, w, 18.0, &mut |ui| {
+-            ui.strong(lang.tr("Sort On"));
+-        });
+-        cell(ui, w, 18.0, &mut |ui| {
+-            ui.strong(lang.tr("Order"));
++    if !phone {
++        ui.horizontal(|ui| {
++            cell(ui, label_w + gap + w, 18.0, &mut |ui| {
++                ui.strong(lang.tr("Sort|Column"));
++            });
++            cell(ui, w, 18.0, &mut |ui| {
++                ui.strong(lang.tr("Sort On"));
++            });
++            cell(ui, w, 18.0, &mut |ui| {
++                ui.strong(lang.tr("Order"));
++            });
+         });
+-    });
++    }
+     let accent = Tokens::get(ui.ctx()).accent;
+     for (i, lv) in levels.iter_mut().enumerate() {
+         let row_rect = egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), row_h));
+@@ -327,8 +337,9 @@ fn levels_table(ui: &mut egui::Ui, levels: &mut [Json], selected: &mut usize, ch
+         if row.clicked() {
+             *selected = i;
+         }
+-        ui.allocate_ui_with_layout(row_rect.size(), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+-            cell(ui, label_w, row_h, &mut |ui| {
++        let layout = if phone { egui::Layout::top_down(egui::Align::Min) } else { egui::Layout::left_to_right(egui::Align::Center) };
++        ui.allocate_ui_with_layout(row_rect.size(), layout, |ui| {
++            cell(ui, label_w, if phone { crate::phone::TOUCH_H } else { row_h }, &mut |ui| {
+                 ui.add(egui::Label::new(lang.tr(if i == 0 { "Sort by" } else { "Then by" })).selectable(false));
+             });
+             let mut col = lv["column"].as_str().unwrap_or("A").to_string();
 diff --git a/crates/ui-egui/src/dialogs/zoom.rs b/crates/ui-egui/src/dialogs/zoom.rs
 index 6ba57738..60b6e423 100644
 --- a/crates/ui-egui/src/dialogs/zoom.rs
@@ -4060,7 +4125,7 @@ index 6ba57738..60b6e423 100644
          }
          ui.label("%");
 diff --git a/crates/ui-egui/src/fonts.rs b/crates/ui-egui/src/fonts.rs
-index da7dd57e..4e14a658 100644
+index 9c083bcc..b285e2bc 100644
 --- a/crates/ui-egui/src/fonts.rs
 +++ b/crates/ui-egui/src/fonts.rs
 @@ -82,6 +82,8 @@ pub fn system_font_dirs() -> Vec<PathBuf> {
@@ -4086,7 +4151,7 @@ index 27385847..9e634016 100644
          return false;
      }
 diff --git a/crates/ui-egui/src/formula_bar.rs b/crates/ui-egui/src/formula_bar.rs
-index 96fbdcfc..e916fd75 100644
+index 00ebf6ce..9510171e 100644
 --- a/crates/ui-egui/src/formula_bar.rs
 +++ b/crates/ui-egui/src/formula_bar.rs
 @@ -95,14 +95,21 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
@@ -4114,13 +4179,18 @@ index 96fbdcfc..e916fd75 100644
          .show(ui, |ui| {
              // Top-aligned: the Name Box and buttons stay on the first line as the field grows.
              ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
-@@ -111,25 +118,42 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
+@@ -111,29 +118,46 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
                  ui.add_space(4.0);
                  let editing = app.editor.is_some();
                  let c = if editing { t.text } else { t.text_disabled };
 -                let cancel = crate::widgets::icon_button(ui, Icon::Close, c, "Cancel", vec2(22.0, 24.0));
 -                if cancel.clicked() && editing {
 -                    app.cancel_edit();
+-                }
+-                if crate::widgets::icon_button(ui, Icon::Check, c, "Enter", vec2(22.0, 24.0)).clicked() && editing {
+-                    // The Enter button is Enter: it takes the searched list's highlighted entry.
+-                    if let Some(ed) = app.editor.as_mut() {
+-                        ed.list_accept = true;
 +                // The phone's edit bar (phone.rs) carries the ✕ and ✓ at 48 pt, so the bar has neither.
 +                let mut buttons = Rect::NOTHING;
 +                if !phone {
@@ -4129,12 +4199,15 @@ index 96fbdcfc..e916fd75 100644
 +                        app.cancel_edit();
 +                    }
 +                    if crate::widgets::icon_button(ui, Icon::Check, c, "Enter", vec2(22.0, 24.0)).clicked() && editing {
++                        // The Enter button is Enter: it takes the searched list's highlighted entry.
++                        if let Some(ed) = app.editor.as_mut() {
++                            ed.list_accept = true;
++                        }
 +                        app.commit_edit(0, 0, false, false);
-+                    }
-+                    buttons = cancel.rect;
-                 }
--                if crate::widgets::icon_button(ui, Icon::Check, c, "Enter", vec2(22.0, 24.0)).clicked() && editing {
+                     }
 -                    app.commit_edit(0, 0, false, false);
++                    buttons = cancel.rect;
++                }
 +                let fx_size = if phone { vec2(48.0, 48.0) } else { vec2(26.0, 24.0) };
 +                let fx = crate::widgets::icon_button(ui, Icon::Fx, t.text, "Insert Function", fx_size);
 +                if phone {
@@ -4167,7 +4240,7 @@ index 96fbdcfc..e916fd75 100644
                  ui.painter().rect_filled(field, 4.0, t.input_bg);
                  ui.painter().rect_stroke(field, 4.0, Stroke::new(1.0, t.input_border), StrokeKind::Inside);
                  let inner = field.shrink2(vec2(6.0, 3.0));
-@@ -177,7 +201,13 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
+@@ -181,7 +205,13 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
                  layout.caret = info.caret;
                  ui.allocate_space(vec2(avail, field.height()));
                  let chevron = if app.ui.formula_bar_expanded { Icon::ChevronUp } else { Icon::Chevron };
@@ -4182,7 +4255,7 @@ index 96fbdcfc..e916fd75 100644
                      app.ui.formula_bar_expanded = !app.ui.formula_bar_expanded;
                  }
              });
-@@ -189,12 +219,12 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
+@@ -193,12 +223,12 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
  /// The most lines the bar takes in a window `window_h` tall with `room` left under the ribbon:
  /// half the window, as in Excel (never fewer than the chevron's [`MAX_LINES`]), and no more than
  /// leaves [`KEEP_BELOW`] for the status bar, sheet tabs and a few rows of the grid.
@@ -4198,7 +4271,7 @@ index 96fbdcfc..e916fd75 100644
  }
  
  /// The lines a bar whose top is at `top` shows with its bottom edge dragged to `y`, in whole lines.
-@@ -380,16 +410,20 @@ fn name_box(app: &mut SheetApp, ui: &mut egui::Ui, t: &Tokens) -> Rect {
+@@ -385,16 +415,20 @@ fn name_box(app: &mut SheetApp, ui: &mut egui::Ui, t: &Tokens) -> Rect {
      let id = egui::Id::unique("gridcraft.name_box");
      let shown = app.name_box_text();
      let mut text = app.name_box.clone().unwrap_or(shown.clone());
@@ -4224,7 +4297,7 @@ index 96fbdcfc..e916fd75 100644
      if resp.gained_focus() {
          app.name_box = Some(shown.clone());
      }
-@@ -420,11 +454,11 @@ fn name_box(app: &mut SheetApp, ui: &mut egui::Ui, t: &Tokens) -> Rect {
+@@ -425,11 +459,11 @@ fn name_box(app: &mut SheetApp, ui: &mut egui::Ui, t: &Tokens) -> Rect {
          }
          app.name_box = None;
      }
@@ -4238,7 +4311,7 @@ index 96fbdcfc..e916fd75 100644
      icons::paint(ui.painter(), mb, Icon::Chevron, t.text_dim);
      let r = ui.interact(mb, id.with("drop"), Sense::click());
      egui::Popup::menu(&r).show(|ui| {
-@@ -496,7 +530,7 @@ pub fn editor_widget(app: &mut SheetApp, ui: &mut egui::Ui, id: egui::Id, font:
+@@ -501,7 +535,7 @@ pub fn editor_widget(app: &mut SheetApp, ui: &mut egui::Ui, id: egui::Id, font:
      let refs = formula_refs(&ed.text);
      let t = Tokens::get(ui.ctx());
      let on_sheet = id == egui::Id::unique("gridcraft.cell_editor");
@@ -4247,7 +4320,7 @@ index 96fbdcfc..e916fd75 100644
      let font2 = font.clone();
      let reading_order = cell_reading_order(app, ed.sheet, ed.cell);
      let mut layouter = move |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap_width: f32| {
-@@ -603,13 +637,7 @@ pub fn editor_widget(app: &mut SheetApp, ui: &mut egui::Ui, id: egui::Id, font:
+@@ -614,13 +648,7 @@ pub fn editor_widget(app: &mut SheetApp, ui: &mut egui::Ui, id: egui::Id, font:
          ed.point_anchor = None;
          // Typing ends the pointing: the next arrow starts again from the edited cell, as in Excel.
          ed.point_cell = None;
@@ -4262,7 +4335,7 @@ index 96fbdcfc..e916fd75 100644
          app.session.mode = if ed.can_point() {
              gridcraft_engine::Mode::Point
          } else if ed.enter_mode {
-@@ -908,7 +936,16 @@ fn cycle_anchor(ed: &mut crate::editor::EditState) {
+@@ -935,7 +963,16 @@ fn cycle_anchor(ed: &mut crate::editor::EditState) {
      }
  }
  
@@ -4281,10 +4354,10 @@ index 96fbdcfc..e916fd75 100644
      NAMES
          .get_or_init(|| gridcraft_engine::cmd::formulas::function_list().iter().filter_map(|f| f["name"].as_str().map(str::to_string)).collect())
 diff --git a/crates/ui-egui/src/grid.rs b/crates/ui-egui/src/grid.rs
-index 1a5d7162..d690149c 100644
+index ee1413ec..693abaa6 100644
 --- a/crates/ui-egui/src/grid.rs
 +++ b/crates/ui-egui/src/grid.rs
-@@ -45,12 +45,14 @@ pub use editor::validation_arrow;
+@@ -47,12 +47,14 @@ pub use editor::validation_arrow;
  #[cfg(test)]
  use editor::{editor_slack, editor_width, list_picker_height};
  pub use geo::Geo;
@@ -4299,7 +4372,7 @@ index 1a5d7162..d690149c 100644
  #[cfg(test)]
  use tables::filter_table_range;
  pub use tables::{TableHeading, filter_button_rect, heading_table, table_headings};
-@@ -60,6 +62,27 @@ pub const COL_HEADER_H: f32 = 21.0;
+@@ -62,6 +64,27 @@ pub const COL_HEADER_H: f32 = 21.0;
  /// which matches desktop spreadsheet density (a default 20 px row is 16 pt tall).
  pub const DISPLAY_SCALE: f32 = 0.8;
  
@@ -4327,13 +4400,16 @@ index 1a5d7162..d690149c 100644
  /// The zoom percentages a Ctrl+wheel notch steps between: four per doubling (about 20% apart),
  /// so 25, 50, 100, 200 and 400 are on it. Excel steps 15 points a notch instead; the status bar's
  /// Zoom In / Zoom Out buttons keep their 10% steps.
-@@ -324,10 +347,46 @@ pub struct GridState {
+@@ -405,6 +428,8 @@ pub struct GridState {
      pub wheel_zoom: Option<WheelZoom>,
      /// A one-finger touch drag in progress: it pans the sheet instead of selecting.
      pub touch_pan: bool,
 +    /// A two-finger pinch on the phone in progress (see [`Pinch`]).
 +    pub pinch: Option<Pinch>,
-     /// What the macro step editor shows on the grid (Check, debugging).
+     /// F8 Extend Selection or Shift+F8 Add or Remove Selection mode (see [`SelectionMode`]).
+     pub selection_mode: SelectionMode,
+     /// Add mode: the last area is the cell an arrow key moved to, not yet extended, so the next
+@@ -416,6 +441,40 @@ pub struct GridState {
      pub macro_overlay: Option<crate::macro_editor::MacroOverlay>,
  }
  
@@ -4371,11 +4447,11 @@ index 1a5d7162..d690149c 100644
 +    (point - anchor / sheet_scale(zoom)).max(egui::Vec2::ZERO)
 +}
 +
- /// Ctrl+wheel zoom for one (doc uid, sheet). egui eases a notch in over several frames and
- /// fine-grained wheels send parts of one, so the turning is counted in notches, and each whole
- /// notch steps [`WHEEL_ZOOM_LADDER`]. With animations on the zoom then glides to that step.
+ /// Excel's keyboard selection modes, shown in the status bar. In Extend mode (F8) arrow keys and
+ /// clicks extend from the anchor as if Shift were held. In Add mode (Shift+F8) arrow keys move the
+ /// active cell without dropping the selected areas, Shift+arrows grow a new area from there, and a
 diff --git a/crates/ui-egui/src/grid/cell_paint.rs b/crates/ui-egui/src/grid/cell_paint.rs
-index f16e5e5b..b475ea7a 100644
+index 2fc283df..8549966a 100644
 --- a/crates/ui-egui/src/grid/cell_paint.rs
 +++ b/crates/ui-egui/src/grid/cell_paint.rs
 @@ -11,6 +11,50 @@ pub(super) struct Look {
@@ -4429,7 +4505,7 @@ index f16e5e5b..b475ea7a 100644
  pub(super) fn col32(c: Color, wb: &Workbook, default: Color32) -> Color32 {
      c.resolve(&wb.theme).map(theme::color32).unwrap_or(default)
  }
-@@ -326,3 +370,29 @@ pub(super) fn painted_halign(h: HAlign, rtl: bool) -> HAlign {
+@@ -345,3 +389,29 @@ pub(super) fn painted_halign(h: HAlign, rtl: bool) -> HAlign {
          h => h,
      }
  }
@@ -4460,10 +4536,10 @@ index f16e5e5b..b475ea7a 100644
 +    }
 +}
 diff --git a/crates/ui-egui/src/grid/cursor.rs b/crates/ui-egui/src/grid/cursor.rs
-index 38de611d..81f42ede 100644
+index d6921599..c146a81d 100644
 --- a/crates/ui-egui/src/grid/cursor.rs
 +++ b/crates/ui-egui/src/grid/cursor.rs
-@@ -69,8 +69,8 @@ fn hover_cursor(app: &SheetApp, ctx: &egui::Context, resp: &egui::Response, poin
+@@ -70,8 +70,8 @@ fn hover_cursor(app: &SheetApp, ctx: &egui::Context, resp: &egui::Response, poin
          return;
      }
      let in_cells = geo.in_cells(p);
@@ -4474,20 +4550,20 @@ index 38de611d..81f42ede 100644
      let near_col_edge = in_col_header && col_edge(geo, sh, p.x).is_some();
      let sel = app.session.active().map(|d| d.selection.clone()).unwrap_or_default();
      let cur_rect = geo.range_rect(sh, sel.current());
-@@ -81,7 +81,7 @@ fn hover_cursor(app: &SheetApp, ctx: &egui::Context, resp: &egui::Response, poin
+@@ -82,7 +82,7 @@ fn hover_cursor(app: &SheetApp, ctx: &egui::Context, resp: &egui::Response, poin
      let on_cur_border = on_border(cur_rect, p) && border_panes.iter().any(|r| r.contains(p));
      // The selected object's handles resize it; any object's body moves it.
      let idle = app.grid.drag == Drag::None && app.editor.is_none();
--    let object_handle = if idle { crate::chartview::selected_handle(app, geo, sh, p).map(|(.., h)| h) } else { None };
-+    let object_handle = if idle { crate::chartview::selected_handle(app, geo, sh, p, crate::phone::active(ctx)).map(|(.., h)| h) } else { None };
+-    let object_handle = if idle { crate::chartview::selected_handle(app, geo, sh, p) } else { None };
++    let object_handle = if idle { crate::chartview::selected_handle(app, geo, sh, p, crate::phone::active(ctx)) } else { None };
      let hit = if idle { crate::chartview::hit(app, geo, sh, p) } else { None };
      // A form control works on click unless it is selected (or Ctrl or Cmd is held).
      let mods = ctx.input(|i| i.modifiers);
 diff --git a/crates/ui-egui/src/grid/editor.rs b/crates/ui-egui/src/grid/editor.rs
-index 72b7cc7b..1261c3ec 100644
+index 28fb89fc..03dab20e 100644
 --- a/crates/ui-egui/src/grid/editor.rs
 +++ b/crates/ui-egui/src/grid/editor.rs
-@@ -49,7 +49,11 @@ pub(super) fn in_cell_editor(app: &mut SheetApp, ui: &mut egui::Ui, geo: &Geo, s
+@@ -51,7 +51,11 @@ pub(super) fn in_cell_editor(app: &mut SheetApp, ui: &mut egui::Ui, geo: &Geo, s
      };
      // Grows to the left on a right-to-left sheet.
      let erect = geo.mirror_rect(Rect::from_min_size(rect.min, vec2(w, h)));
@@ -4537,20 +4613,20 @@ index 7786f404..7b88b15d 100644
          (g.fr, g.fc, g.frozen_w, g.frozen_h) = (0, 0, 0.0, 0.0);
          g.paper = Some(grid);
 diff --git a/crates/ui-egui/src/grid/interact.rs b/crates/ui-egui/src/grid/interact.rs
-index 2f6007c3..390466b8 100644
+index fdf30393..5ec504e8 100644
 --- a/crates/ui-egui/src/grid/interact.rs
 +++ b/crates/ui-egui/src/grid/interact.rs
 @@ -5,7 +5,7 @@ use super::geo::Geo;
  use super::keyboard::keyboard;
  use super::menus::set_fill_tag;
- use super::selection::select_ranges;
+ use super::selection::{add_mode_base, select_ranges};
 -use super::tables::{is_filter_button, table_headings};
 +use super::tables::{filter_button_cell, filter_hit, table_headings};
  use super::{
-     CellRef, Color32, CursorIcon, Drag, EditState, MAX_COLS, MAX_ROWS, Painter, Pos2, RangeRef, Rect, Sheet, SheetApp, Stroke, Tokens, Workbook,
-     json, pos2, vec2,
-@@ -60,10 +60,14 @@ pub(super) fn interact(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Respo
-     let mods = ctx.input(|i| i.modifiers);
+     CellRef, Color32, CursorIcon, Drag, EditState, MAX_COLS, MAX_ROWS, Painter, Pos2, RangeRef, Rect, SelectionMode, Sheet, SheetApp, Stroke, Tokens,
+     Workbook, json, pos2, vec2,
+@@ -67,10 +67,14 @@ pub(super) fn interact(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Respo
+     }
      // Hit-testing works in logical coordinates (see `Geo::rtl`).
      let pos = pointer.interact_pos().or(pointer.hover_pos()).map(|p| geo.mirror_pos(p));
 -    let in_cells = pos.is_some_and(|p| geo.in_cells(p));
@@ -4568,7 +4644,7 @@ index 2f6007c3..390466b8 100644
      // Insert › Controls places a control; a click works a form control (Ctrl or Cmd+click, or a
      // right-click, selects it instead).
      if app.editor.is_none() && crate::control_ui::place(app, ui, resp, geo, sh) {
-@@ -116,7 +120,7 @@ pub(super) fn interact(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Respo
+@@ -124,7 +128,7 @@ pub(super) fn interact(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Respo
      if primary_clicked
          && !resp.drag_started()
          && let Some(p) = pos
@@ -4577,7 +4653,7 @@ index 2f6007c3..390466b8 100644
          && let Some((id, act)) = crate::chartview::slicer_click(geo, sh, wb, wb.active_sheet(), p)
      {
          app.selected_object = Some(ObjRef::new(ObjKind::Slicer, id));
-@@ -139,7 +143,7 @@ pub(super) fn interact(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Respo
+@@ -154,7 +158,7 @@ pub(super) fn interact(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Respo
          // The selected object's handles reach a little outside it, so they win over hit-testing.
          // Only they resize: a press anywhere on another object selects and moves it, as the
          // hover cursor shows.
@@ -4586,7 +4662,7 @@ index 2f6007c3..390466b8 100644
          let handle = under.and_then(|(.., h)| h);
          if let Some(p) = at
              && let Some((obj, _, _)) = under
-@@ -324,13 +328,18 @@ fn handle_column_header_press(app: &mut SheetApp, input: &InteractionInput<'_>,
+@@ -353,14 +357,19 @@ fn handle_column_header_press(app: &mut SheetApp, input: &InteractionInput<'_>,
      let resp = input.response;
      let in_col_header = input.in_column_header;
      if in_col_header {
@@ -4594,7 +4670,8 @@ index 2f6007c3..390466b8 100644
 +        // A finger's drag grabs a selected column's line from further away; a tap still selects the column.
 +        let edge = if resp.drag_started() && crate::phone::active(&resp.ctx) { touch_col_edge(geo, sh, sel, p.x) } else { col_edge(geo, sh, p.x) };
 +        if let Some((c, x)) = edge {
-             app.grid.drag = Drag::ResizeCol { col: c, start: p.x, orig: sh.col_width(c).max(0.0) * 0.0 + (x - geo.x(sh, c)) / geo.z };
+             begin_resize(app);
+             app.grid.drag = Drag::ResizeCol { col: c, start: p.x, orig: sh.col_width(c).max(0.0) * 0.0 + (x - geo.x(sh, c)) / geo.z, to: None };
              return;
          }
          let c = geo.col_at(sh, p.x);
@@ -4607,8 +4684,8 @@ index 2f6007c3..390466b8 100644
              app.grid.filter_menu = Some((c, h.header_row, geo.mirror_pos(p)));
              return;
          }
-@@ -361,7 +370,12 @@ fn handle_row_header_press(app: &mut SheetApp, input: &InteractionInput<'_>, p:
-     let mods = input.modifiers;
+@@ -392,7 +401,12 @@ fn handle_row_header_press(app: &mut SheetApp, input: &InteractionInput<'_>, p:
+     let mods = input.selection_modifiers;
      let in_row_header = input.in_row_header;
      if in_row_header {
 -        if let Some((r, y)) = row_edge(geo, sh, p.y) {
@@ -4618,10 +4695,10 @@ index 2f6007c3..390466b8 100644
 +            row_edge(geo, sh, p.y)
 +        };
 +        if let Some((r, y)) = edge {
-             app.grid.drag = Drag::ResizeRow { row: r, start: p.y, orig: (y - geo.y(sh, r)) / geo.z };
+             begin_resize(app);
+             app.grid.drag = Drag::ResizeRow { row: r, start: p.y, orig: (y - geo.y(sh, r)) / geo.z, to: None };
              return;
-         }
-@@ -427,8 +441,8 @@ fn handle_press(app: &mut SheetApp, input: &InteractionInput<'_>) {
+@@ -468,8 +482,8 @@ fn handle_press(app: &mut SheetApp, input: &InteractionInput<'_>) {
          return;
      }
      // Filter dropdown buttons.
@@ -4632,7 +4709,7 @@ index 2f6007c3..390466b8 100644
          return;
      }
      // A dialog's formula box in point mode (New Formatting Rule) takes the reference; the
-@@ -484,7 +498,10 @@ fn handle_press(app: &mut SheetApp, input: &InteractionInput<'_>) {
+@@ -525,7 +539,10 @@ fn handle_press(app: &mut SheetApp, input: &InteractionInput<'_>) {
          app.grid.drag = Drag::Fill { target: None, menu: resp.drag_started_by(egui::PointerButton::Secondary) };
          return;
      }
@@ -4644,7 +4721,7 @@ index 2f6007c3..390466b8 100644
          app.grid.drag = Drag::Move { grab: c, to: None };
          return;
      }
-@@ -493,7 +510,7 @@ fn handle_press(app: &mut SheetApp, input: &InteractionInput<'_>) {
+@@ -534,7 +551,7 @@ fn handle_press(app: &mut SheetApp, input: &InteractionInput<'_>) {
      // and a link is not followed nor a checkbox toggled.
      let ref_box_picks = app.dialog.as_ref().is_some_and(|d| d.ref_box_picks());
      let acts = primary_clicked && !ref_box_picks;
@@ -4653,7 +4730,7 @@ index 2f6007c3..390466b8 100644
          return;
      }
      app.grid.last_click = Some((c, now));
-@@ -583,8 +600,8 @@ fn handle_cell_double_click(app: &mut SheetApp, input: &InteractionInput<'_>, c:
+@@ -638,8 +655,8 @@ fn handle_cell_double_click(app: &mut SheetApp, input: &InteractionInput<'_>, c:
  /// What a press at `p` lands on, for slicer tiles and the generic object handling alike, so the
  /// z-order decides once: the selected object's handle (handles reach a little past the frame and
  /// win over hit-testing), else the topmost object under `p` and its rect.
@@ -4664,7 +4741,7 @@ index 2f6007c3..390466b8 100644
          .map(|(o, r, h)| (o, r, Some(h)))
          .or_else(|| crate::chartview::hit(app, geo, sh, p).map(|(o, r)| (o, r, None)))
  }
-@@ -768,17 +785,8 @@ fn handle_release(app: &mut SheetApp, input: &InteractionInput<'_>) {
+@@ -852,17 +869,8 @@ fn handle_release(app: &mut SheetApp, input: &InteractionInput<'_>) {
                      app.grid.fill_menu = Some((sel.current(), t, geo.mirror_pos(p)));
                  }
              }
@@ -4684,7 +4761,7 @@ index 2f6007c3..390466b8 100644
              Drag::Freeze { cols, to: Some(to) } => {
                  let (rows_now, cols_now) = (geo.fr, geo.fc);
                  let (rows, cols) = if cols { (rows_now, to) } else { (to, cols_now) };
-@@ -948,7 +956,7 @@ fn coalesce_last_undo(app: &mut SheetApp) {
+@@ -1110,7 +1118,7 @@ fn coalesce_resize_undo(app: &mut SheetApp) {
      }
  }
  
@@ -4693,8 +4770,8 @@ index 2f6007c3..390466b8 100644
      if d != egui::Vec2::ZERO
          && let Some(v) = app.view_mut()
      {
-@@ -956,7 +964,22 @@ fn scroll_by(app: &mut SheetApp, d: egui::Vec2) {
-     }
+@@ -1132,7 +1140,22 @@ pub(crate) fn row_height_tip(lang: crate::i18n::Language, height: f32) -> String
+     lang.tr_fill("Height: {points} ({pixels} pixels)", &[("points", &points), ("pixels", &height.round().to_string())])
  }
  
 -fn fill_target(src: RangeRef, pc: CellRef) -> RangeRef {
@@ -4717,7 +4794,7 @@ index 2f6007c3..390466b8 100644
      let below = pc.row as i64 - src.end.row as i64;
      let above = src.start.row as i64 - pc.row as i64;
      let right = pc.col as i64 - src.end.col as i64;
-@@ -1039,11 +1062,31 @@ pub(super) fn paint_freeze_handles(p: &Painter, geo: &Geo, sh: &Sheet, drag: &Dr
+@@ -1215,11 +1238,31 @@ pub(super) fn paint_freeze_handles(p: &Painter, geo: &Geo, sh: &Sheet, drag: &Dr
      }
  }
  
@@ -4750,7 +4827,7 @@ index 2f6007c3..390466b8 100644
              return Some((cc, edge));
          }
      }
-@@ -1051,10 +1094,21 @@ pub(super) fn col_edge(geo: &Geo, sh: &Sheet, x: f32) -> Option<(u32, f32)> {
+@@ -1227,10 +1270,21 @@ pub(super) fn col_edge(geo: &Geo, sh: &Sheet, x: f32) -> Option<(u32, f32)> {
  }
  
  pub(super) fn row_edge(geo: &Geo, sh: &Sheet, y: f32) -> Option<(u32, f32)> {
@@ -4774,13 +4851,13 @@ index 2f6007c3..390466b8 100644
          }
      }
 diff --git a/crates/ui-egui/src/grid/keyboard.rs b/crates/ui-egui/src/grid/keyboard.rs
-index a852d04c..28c2a02c 100644
+index 393ae68b..d4beabec 100644
 --- a/crates/ui-egui/src/grid/keyboard.rs
 +++ b/crates/ui-egui/src/grid/keyboard.rs
-@@ -3,6 +3,66 @@ use super::menus::is_checkbox;
- use super::{CellRef, Drag, Sheet, SheetApp, json};
+@@ -4,10 +4,76 @@ use super::menus::is_checkbox;
+ use super::selection::add_mode_move;
+ use super::{CellRef, Drag, SelectionMode, Sheet, SheetApp, json};
  
- /// Grid keyboard handling when no text field has focus.
 +/// An edit that has just started has no focused text field until the next frame, and egui gives text
 +/// only to the focused widget: letters typed meanwhile would reach nobody. They go into the edit here,
 +/// in order, instead (`SheetApp::type_ahead`).
@@ -4819,16 +4896,22 @@ index a852d04c..28c2a02c 100644
 +        app.type_ahead(&text);
 +        return;
 +    }
-+    app.begin_edit(Some(text), false);
-+    if let Some(ed) = app.editor.as_mut() {
-+        ed.caret = ed.text.chars().count();
-+    }
++    seed_editor(app, text);
 +    *started = app.editor.is_some();
 +}
 +
 +/// Once typing has started an edit, only its text is still the keyboard's; the other events wait.
 +fn waits_for_next_frame(started: bool, ev: &egui::Event) -> bool {
 +    started && !matches!(ev, egui::Event::Text(_))
++}
++
++/// What the grid does with `ev` before its own keys: `Some(false)` skips it (it waits for the next
++/// frame), `Some(true)` ends the frame (an IME commit started the edit), `None` handles it as usual.
++fn before_event(app: &mut SheetApp, ev: &egui::Event, started: bool, shortcut: bool) -> Option<bool> {
++    if waits_for_next_frame(started, ev) {
++        return Some(false);
++    }
++    handle_ime_commit(app, ev, shortcut, false).then_some(true)
 +}
 +
 +/// A dialog, message, open menu or macro question owns the keyboard: the grid leaves it alone.
@@ -4841,10 +4924,15 @@ index a852d04c..28c2a02c 100644
 +        || app.macros.question.is_some()
 +}
 +
- pub(super) fn keyboard(app: &mut SheetApp, ctx: &egui::Context, resp: &egui::Response, geo: &Geo, sh: &Sheet) {
+ /// Whether something other than the grid owns the keyboard this frame: an editor, a dialog, a
+ /// message, a menu or another focused widget. Kept out of [`keyboard`] to hold its complexity
+ /// within the workspace limit.
+-fn keyboard_elsewhere(app: &SheetApp, ctx: &egui::Context, resp: &egui::Response) -> bool {
++fn keyboard_elsewhere(app: &mut SheetApp, ctx: &egui::Context, resp: &egui::Response) -> bool {
      // Focus left on an editor that no longer exists goes back to the grid.
      let stale = [egui::Id::unique("gridcraft.cell_editor"), egui::Id::unique("gridcraft.formula_bar"), crate::text_box::editor_id()];
-@@ -11,18 +71,11 @@ pub(super) fn keyboard(app: &mut SheetApp, ctx: &egui::Context, resp: &egui::Res
+     let editing = app.editor.is_some() || app.text_box_editor.is_some();
+@@ -15,17 +81,11 @@ fn keyboard_elsewhere(app: &SheetApp, ctx: &egui::Context, resp: &egui::Response
          resp.request_focus();
      }
      let other_focus = ctx.memory(|m| m.focused()).is_some_and(|f| f != resp.id && (editing || !stale.contains(&f)));
@@ -4852,7 +4940,7 @@ index a852d04c..28c2a02c 100644
      // An open filter menu owns the keyboard even when a click inside it left focus on nothing (#1516).
      // So do the fill menu (its Esc closes it, not the copy) and the right-drag that opens it (an
      // arrow key would move the selection the menu fills from), and a macro's question.
--    if editing
+-    editing
 -        || app.dialog.is_some()
 -        || other_focus
 -        || app.message.is_some()
@@ -4860,12 +4948,11 @@ index a852d04c..28c2a02c 100644
 -        || app.grid.fill_menu.is_some()
 -        || matches!(app.grid.drag, Drag::Fill { menu: true, .. })
 -        || app.macros.question.is_some()
--    {
-+    if editing || other_focus || keyboard_taken_by_menus(app) {
-         return;
-     }
-     if ctx.memory(|m| m.focused()).is_none() {
-@@ -42,7 +95,13 @@ pub(super) fn keyboard(app: &mut SheetApp, ctx: &egui::Context, resp: &egui::Res
++    editing || other_focus || keyboard_taken_by_menus(app)
+ }
+ 
+ /// Grid keyboard handling when no text field has focus.
+@@ -51,11 +111,16 @@ pub(super) fn keyboard(app: &mut SheetApp, ctx: &egui::Context, resp: &egui::Res
      // Alt shortcuts type their character too on Windows and Linux (Alt+= sends Text("=")): once
      // a shortcut ran, that text must not start an edit over what it just did.
      let mut shortcut_ran = false;
@@ -4873,29 +4960,30 @@ index a852d04c..28c2a02c 100644
 +    // and the other events of the frame wait for the next one (the keyboard is not theirs any more).
 +    let mut started = false;
      for ev in events {
-+        if waits_for_next_frame(started, &ev) {
-+            continue;
-+        }
+         // IME events are handled outside the match to keep this loop's complexity down. Any
+         // non-commit IME event (preedit, delete-surrounding) falls through to `_ => {}` below.
+-        if handle_ime_commit(app, &ev, shortcut_pressed, shortcut_ran) {
+-            return;
++        match before_event(app, &ev, started, shortcut_pressed || shortcut_ran) {
++            Some(true) => return,
++            Some(false) => continue,
++            None => {}
+         }
          match ev {
              egui::Event::Copy => {
-                 app.copy_to_clipboard(ctx, "edit.copy");
-@@ -59,11 +118,10 @@ pub(super) fn keyboard(app: &mut SheetApp, ctx: &egui::Context, resp: &egui::Res
-             egui::Event::MiddleClickPaste { .. } => {}
-             egui::Event::Text(_) if shortcut_pressed || shortcut_ran => {}
+@@ -78,8 +143,8 @@ pub(super) fn keyboard(app: &mut SheetApp, ctx: &egui::Context, resp: &egui::Res
+             // checkbox (#1951).
+             egui::Event::Text(text) if text == " " && is_checkbox(sh, app) => {}
              egui::Event::Text(text) if text.chars().all(|c| !c.is_control()) && !text.is_empty() => {
--                app.begin_edit(Some(text), false);
--                if let Some(ed) = app.editor.as_mut() {
--                    ed.caret = ed.text.chars().count();
-+                type_into_edit(app, text, &mut started);
-+                if app.editor.is_none() {
-+                    return;
-                 }
+-                seed_editor(app, text);
 -                return;
++                // An edit the cell refuses (a protected cell) leaves `started` off: the frame goes on.
++                type_into_edit(app, text, &mut started);
              }
              egui::Event::Key { key, physical_key, pressed: true, modifiers: m, .. } => {
                  use egui::Key;
 diff --git a/crates/ui-egui/src/grid/menus.rs b/crates/ui-egui/src/grid/menus.rs
-index e9ee1a97..c889d871 100644
+index d832c2df..c9dc5790 100644
 --- a/crates/ui-egui/src/grid/menus.rs
 +++ b/crates/ui-egui/src/grid/menus.rs
 @@ -1,9 +1,10 @@
@@ -4910,11 +4998,9 @@ index e9ee1a97..c889d871 100644
  pub(super) fn filter_menu(app: &mut SheetApp, ui: &mut egui::Ui, geo: &Geo, was_open: bool) {
      let Some((col, row, at)) = app.grid.filter_menu else { return };
      let Some(d) = app.session.active() else { return };
-@@ -40,78 +41,25 @@ pub(super) fn filter_menu(app: &mut SheetApp, ui: &mut egui::Ui, geo: &Geo, was_
-     let buttons: Vec<egui::Id> = ui.ctx().data_mut(|d| d.get_temp(buttons_key)).unwrap_or_default();
-     let on_button = ui.ctx().memory(|m| m.focused()).is_some_and(|f| buttons.contains(&f));
+@@ -36,81 +37,22 @@ pub(super) fn filter_menu(app: &mut SheetApp, ui: &mut egui::Ui, geo: &Geo, was_
+     let on_button = ui.ctx().memory(|m| m.focused()).is_some_and(|f| app.grid.filter_buttons.contains(&f));
      let enter = !on_button && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
-+    let keys = [key, search_key, buttons_key];
      let mut close = false;
 -    let area = egui::Area::new(egui::Id::unique("filter_menu")).fixed_pos(at + vec2(-180.0, 10.0)).order(egui::Order::Foreground);
 -    let response = area.show(ui.ctx(), |ui| {
@@ -4932,35 +5018,40 @@ index e9ee1a97..c889d871 100644
 -            }
 -            ui.separator();
 -            ui.label(egui::RichText::new("Filter").strong());
--            let mut checks: Vec<(String, bool)> = ui.ctx().data_mut(|d| d.get_temp::<Vec<(String, bool)>>(key)).unwrap_or(values.clone());
+-            let mut checks = app.grid.filter_checks.clone().unwrap_or_else(|| gridcraft_engine::cmd::data::filter_choices(&wb, si, col));
 -            // A search narrows the list; Select All and Apply then only cover the matches.
--            let mut search: String = ui.ctx().data_mut(|d| d.get_temp(search_key)).unwrap_or_default();
+-            let mut search = app.grid.filter_search.clone();
 -            let field = ui.add(egui::TextEdit::singleline(&mut search).hint_text("Search").desired_width(f32::INFINITY));
 -            if !was_open {
 -                field.request_focus();
 -            }
 -            let needle = search.trim().to_lowercase();
 -            let matches = |v: &str| needle.is_empty() || v.to_lowercase().contains(&needle);
--            let all = checks.iter().filter(|(v, _)| matches(v)).all(|(_, b)| *b);
+-            let all = checks.iter().filter(|c| matches(&c.label)).all(|c| c.checked);
 -            let mut all_new = all;
 -            let label = if needle.is_empty() { "(Select All)" } else { "(Select All Search Results)" };
 -            if ui.checkbox(&mut all_new, label).changed() {
--                for c in checks.iter_mut().filter(|(v, _)| matches(v)) {
--                    c.1 = all_new;
+-                for c in checks.iter_mut().filter(|c| matches(&c.label)) {
+-                    c.checked = all_new;
 -                }
 -            }
 -            // Full width: shrunk to the longest value, the scroll bar sat mid-menu and the wheel only
 -            // worked over the values themselves (#432).
 -            egui::ScrollArea::vertical().max_height(220.0).auto_shrink([false, true]).show(ui, |ui| {
--                for (v, on) in checks.iter_mut().filter(|(v, _)| matches(v)) {
--                    ui.checkbox(on, v.as_str());
+-                for c in checks.iter_mut().filter(|c| matches(&c.label)) {
+-                    ui.checkbox(&mut c.checked, c.label.as_str());
 -                }
 -            });
--            ui.ctx().data_mut(|d| {
--                d.insert_temp(key, checks.clone());
--                d.insert_temp(search_key, search.clone());
--            });
--            let checks: Vec<(String, bool)> = checks.iter().map(|(v, on)| (v.clone(), *on && matches(v))).collect();
+-            app.grid.filter_checks = Some(checks.clone());
+-            app.grid.filter_search.clone_from(&search);
+-            let visible_checks: Vec<gridcraft_engine::cmd::data::FilterChoice> = checks
+-                .iter()
+-                .cloned()
+-                .map(|mut c| {
+-                    c.checked &= matches(&c.label);
+-                    c
+-                })
+-                .collect();
 -            ui.separator();
 -            ui.horizontal(|ui| {
 -                let clear = ui.button("Clear Filter");
@@ -4969,32 +5060,30 @@ index e9ee1a97..c889d871 100644
 -                    close = true;
 -                }
 -                // Nothing checked would hide every row, so Enter (unlike a click on Apply) does nothing then.
--                let any = checks.iter().any(|(_, on)| *on);
+-                let any = visible_checks.iter().any(|c| c.checked);
 -                let apply = ui.button("Apply");
--                ui.ctx().data_mut(|d| d.insert_temp(buttons_key, vec![ascending.id, descending.id, clear.id, apply.id]));
+-                app.grid.filter_buttons = vec![ascending.id, descending.id, clear.id, apply.id];
 -                if apply.clicked() || (enter && any) {
--                    let blanks = checks.iter().any(|(v, on)| v == "(Blanks)" && *on);
--                    let vals: Vec<String> = checks.iter().filter(|(v, on)| *on && v != "(Blanks)").map(|(v, _)| v.clone()).collect();
--                    let p = if checks.iter().all(|(_, b)| *b) {
--                        json!({"column": col_to_letters(col), "clear": true})
--                    } else {
--                        json!({"column": col_to_letters(col), "values": vals, "blanks": blanks})
--                    };
+-                    let mut merged = gridcraft_engine::cmd::data::filter_choices_selection(&wb, si, col, &visible_checks);
+-                    for c in &mut merged {
+-                        c.checked &= matches(&c.label);
+-                    }
+-                    let active_checks: Vec<_> = merged.iter().map(|c| (c, c.checked)).collect();
+-                    let p = gridcraft_engine::cmd::data::filter_choices_params(&col_to_letters(col), &active_checks);
 -                    let _ = app.run("data.filterBy", p);
 -                    close = true;
 -                }
 +    let dismissed = if crate::phone::active(ui.ctx()) {
 +        // A bottom sheet: its own close button, a tap on the dimmed screen and Back (Escape) close it.
-+        let (done, _) = crate::phone::dialog_sheet(ui.ctx(), egui::Id::unique("filter_sheet"), "Filter", |ui| {
-+            filter_body(app, ui, col, &values, keys, false, enter)
-+        });
++        let (done, _) =
++            crate::phone::dialog_sheet(ui.ctx(), egui::Id::unique("filter_sheet"), "Filter", |ui| filter_body(app, ui, col, &wb, si, false, enter));
 +        done
 +    } else {
 +        let area = egui::Area::new(egui::Id::unique("filter_menu")).fixed_pos(at + vec2(-180.0, 10.0)).order(egui::Order::Foreground);
 +        let response = area.show(ui.ctx(), |ui| {
 +            egui::Frame::popup(ui.style()).show(ui, |ui| {
 +                ui.set_width(230.0);
-+                close |= filter_body(app, ui, col, &values, keys, !was_open, enter);
++                close |= filter_body(app, ui, col, &wb, si, !was_open, enter);
              });
          });
 -    });
@@ -5002,18 +5091,17 @@ index e9ee1a97..c889d871 100644
 +        popup_dismissed(&response.response, was_open)
 +    };
 +    if close || dismissed {
-         ui.ctx().data_mut(|d| {
-             d.remove::<Vec<(String, bool)>>(key);
-             d.remove::<String>(search_key);
-@@ -121,6 +69,140 @@ pub(super) fn filter_menu(app: &mut SheetApp, ui: &mut egui::Ui, geo: &Geo, was_
+         app.grid.filter_checks = None;
+         app.grid.filter_search.clear();
+         app.grid.filter_buttons.clear();
+@@ -118,6 +60,143 @@ pub(super) fn filter_menu(app: &mut SheetApp, ui: &mut egui::Ui, geo: &Geo, was_
      }
  }
  
 +/// The filter menu's contents, shared by the desktop popup and the phone sheet. Returns true to close
-+/// the menu. `keys` are the checkbox state, search text and button ids; `focus` asks for the search box's
-+/// focus (the desktop menu's first open); `enter` is the menu's OK.
-+fn filter_body(app: &mut SheetApp, ui: &mut egui::Ui, col: u32, values: &[(String, bool)], keys: [egui::Id; 3], focus: bool, enter: bool) -> bool {
-+    let [key, search_key, buttons_key] = keys;
++/// the menu. `wb`/`si` are the workbook and sheet the choices come from; `focus` asks for the search
++/// box's focus (the desktop menu's first open); `enter` is the menu's OK.
++fn filter_body(app: &mut SheetApp, ui: &mut egui::Ui, col: u32, wb: &gridcraft_engine::model::Workbook, si: usize, focus: bool, enter: bool) -> bool {
 +    let phone = crate::phone::active(ui.ctx());
 +    let t = Tokens::get(ui.ctx());
 +    let mut close = false;
@@ -5033,9 +5121,9 @@ index e9ee1a97..c889d871 100644
 +        ui.separator();
 +        ui.label(egui::RichText::new("Filter").strong());
 +    }
-+    let mut checks: Vec<(String, bool)> = ui.ctx().data_mut(|d| d.get_temp::<Vec<(String, bool)>>(key)).unwrap_or(values.to_vec());
++    let mut checks = app.grid.filter_checks.clone().unwrap_or_else(|| gridcraft_engine::cmd::data::filter_choices(wb, si, col));
 +    // A search narrows the list; Select All and Apply then only cover the matches.
-+    let mut search: String = ui.ctx().data_mut(|d| d.get_temp(search_key)).unwrap_or_default();
++    let mut search = app.grid.filter_search.clone();
 +    let field = if phone {
 +        ui.add(crate::phone::touch_edit(ui, egui::TextEdit::singleline(&mut search).hint_text("Search").desired_width(f32::INFINITY)))
 +    } else {
@@ -5046,37 +5134,42 @@ index e9ee1a97..c889d871 100644
 +    }
 +    let needle = search.trim().to_lowercase();
 +    let matches = |v: &str| needle.is_empty() || v.to_lowercase().contains(&needle);
-+    let all = checks.iter().filter(|(v, _)| matches(v)).all(|(_, b)| *b);
++    let all = checks.iter().filter(|c| matches(&c.label)).all(|c| c.checked);
 +    let mut all_new = all;
 +    let label = if needle.is_empty() { "(Select All)" } else { "(Select All Search Results)" };
 +    let all_changed = if phone { check_row(ui, label, &mut all_new) } else { ui.checkbox(&mut all_new, label).changed() };
 +    if all_changed {
-+        for c in checks.iter_mut().filter(|(v, _)| matches(v)) {
-+            c.1 = all_new;
++        for c in checks.iter_mut().filter(|c| matches(&c.label)) {
++            c.checked = all_new;
 +        }
 +    }
 +    if phone {
 +        // The sheet scrolls as a whole, so the values need no scroll area of their own.
-+        for (v, on) in checks.iter_mut().filter(|(v, _)| matches(v)) {
-+            check_row(ui, v.as_str(), on);
++        for c in checks.iter_mut().filter(|c| matches(&c.label)) {
++            check_row(ui, c.label.as_str(), &mut c.checked);
 +        }
 +    } else {
 +        // Full width: shrunk to the longest value, the scroll bar sat mid-menu and the wheel only
 +        // worked over the values themselves (#432).
 +        egui::ScrollArea::vertical().max_height(220.0).auto_shrink([false, true]).show(ui, |ui| {
-+            for (v, on) in checks.iter_mut().filter(|(v, _)| matches(v)) {
-+                ui.checkbox(on, v.as_str());
++            for c in checks.iter_mut().filter(|c| matches(&c.label)) {
++                ui.checkbox(&mut c.checked, c.label.as_str());
 +            }
 +        });
 +    }
-+    ui.ctx().data_mut(|d| {
-+        d.insert_temp(key, checks.clone());
-+        d.insert_temp(search_key, search.clone());
-+    });
-+    let checks: Vec<(String, bool)> = checks.iter().map(|(v, on)| (v.clone(), *on && matches(v))).collect();
++    app.grid.filter_checks = Some(checks.clone());
++    app.grid.filter_search.clone_from(&search);
++    let visible_checks: Vec<gridcraft_engine::cmd::data::FilterChoice> = checks
++        .iter()
++        .cloned()
++        .map(|mut c| {
++            c.checked &= matches(&c.label);
++            c
++        })
++        .collect();
 +    ui.separator();
 +    // Nothing checked would hide every row, so Enter (unlike a click on Apply) does nothing then.
-+    let any = checks.iter().any(|(_, on)| *on);
++    let any = visible_checks.iter().any(|c| c.checked);
 +    let (clear, apply) = if phone {
 +        match crate::phone::footer_row(ui, &["Clear Filter", "Apply"], 1, false) {
 +            Some(picked) => (picked == Some(0), picked == Some(1)),
@@ -5096,7 +5189,7 @@ index e9ee1a97..c889d871 100644
 +            let clear = ui.button("Clear Filter");
 +            let clear_clicked = clear.clicked();
 +            let apply = ui.button("Apply");
-+            ui.ctx().data_mut(|d| d.insert_temp(buttons_key, vec![ascending.id, descending.id, clear.id, apply.id]));
++            app.grid.filter_buttons = vec![ascending.id, descending.id, clear.id, apply.id];
 +            (clear_clicked, apply.clicked())
 +        })
 +        .inner
@@ -5106,13 +5199,12 @@ index e9ee1a97..c889d871 100644
 +        close = true;
 +    }
 +    if apply || (enter && any) {
-+        let blanks = checks.iter().any(|(v, on)| v == "(Blanks)" && *on);
-+        let vals: Vec<String> = checks.iter().filter(|(v, on)| *on && v != "(Blanks)").map(|(v, _)| v.clone()).collect();
-+        let p = if checks.iter().all(|(_, b)| *b) {
-+            json!({"column": col_to_letters(col), "clear": true})
-+        } else {
-+            json!({"column": col_to_letters(col), "values": vals, "blanks": blanks})
-+        };
++        let mut merged = gridcraft_engine::cmd::data::filter_choices_selection(wb, si, col, &visible_checks);
++        for c in &mut merged {
++            c.checked &= matches(&c.label);
++        }
++        let active_checks: Vec<_> = merged.iter().map(|c| (c, c.checked)).collect();
++        let p = gridcraft_engine::cmd::data::filter_choices_params(&col_to_letters(col), &active_checks);
 +        let _ = app.run("data.filterBy", p);
 +        close = true;
 +    }
@@ -5147,16 +5239,16 @@ index e9ee1a97..c889d871 100644
  pub(super) fn context_menu(app: &mut SheetApp, ui: &mut egui::Ui) {
      let Some(at) = app.grid.context_menu else { return };
 diff --git a/crates/ui-egui/src/grid/quadrant.rs b/crates/ui-egui/src/grid/quadrant.rs
-index dedead69..72430245 100644
+index a2222226..76ae3af7 100644
 --- a/crates/ui-egui/src/grid/quadrant.rs
 +++ b/crates/ui-egui/src/grid/quadrant.rs
 @@ -1,7 +1,7 @@
  use super::active_row::paint_active_row;
  use super::cell_paint::{
--    Look, MergedArea, cell_text_y, center_across_end, col32, display_text, galley_baseline_bounds, look, merged_edges, paint_border, paint_cf_icon,
--    painted_halign, rotated_text_pos, shrink_font, wrapped_cell_text_y,
-+    Look, MergedArea, cell_text_y, center_across_end, col32, display_text, galley_baseline_bounds, look, merged_edges, on_dark_grid, paint_border,
-+    paint_cf_icon, painted_halign, rotated_text_pos, shrink_font, wrapped_cell_text_y,
+-    Look, MergedArea, cell_job, cell_text_y, center_across_end, col32, display_text, galley_baseline_bounds, look, merged_edges, paint_border,
+-    paint_cell_galley, paint_cf_icon, painted_halign, rotated_text_pos, shrink_font, wrapped_cell_text_y,
++    Look, MergedArea, cell_job, cell_text_y, center_across_end, col32, display_text, galley_baseline_bounds, look, merged_edges, on_dark_grid,
++    paint_border, paint_cell_galley, paint_cf_icon, painted_halign, rotated_text_pos, shrink_font, wrapped_cell_text_y,
  };
  use super::geo::Geo;
  use super::tables::{filter_button_rect, paint_filter_button};
@@ -5182,7 +5274,7 @@ index dedead69..72430245 100644
              }
          }
      }
-@@ -484,11 +485,11 @@ fn paint_cell(q: &QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<CfLo
+@@ -489,11 +490,11 @@ fn paint_cell(q: &QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<CfLo
              let extra_l = Rect::from_min_max(inner.min, pos2(rect.left() + 1.0, inner.bottom()));
              let extra_r = Rect::from_min_max(pos2(rect.right() - 1.0, inner.top()), inner.max);
              if extra_l.width() > 0.0 {
@@ -5197,7 +5289,7 @@ index dedead69..72430245 100644
              }
          }
 diff --git a/crates/ui-egui/src/grid/show.rs b/crates/ui-egui/src/grid/show.rs
-index 34b76c98..c1f79287 100644
+index e1c5227a..e78ad852 100644
 --- a/crates/ui-egui/src/grid/show.rs
 +++ b/crates/ui-egui/src/grid/show.rs
 @@ -1,19 +1,112 @@
@@ -5205,7 +5297,7 @@ index 34b76c98..c1f79287 100644
 +use super::CellRef;
  use super::Trace;
  use super::cursor::update_cursor;
- use super::editor::{in_cell_editor, list_picker, validation_arrow};
+ use super::editor::{in_cell_editor, list_picker, list_search, validation_arrow};
  use super::geo::Geo;
 -use super::interact::{interact, paint_freeze_handles};
 +use super::interact::{interact, paint_freeze_handles, touch_col_edge, touch_row_edge};
@@ -5334,10 +5426,10 @@ index 34b76c98..c1f79287 100644
 -    } else {
 -        Rect::from_min_max(available.min, pos2(available.right() - bar, available.bottom()))
 -    };
--    let resp = ui.allocate_rect(rect, Sense::click_and_drag());
+-    let resp = ui.allocate_rect(rect, crate::dialogs::grid_sense(app));
 +    let rect = sheet_rect(available, rtl, vertical_bar_width(app, available));
 +    // A press taken by an open phone sheet is not a grid gesture (see `phone::take_pointer`).
-+    let sense = if crate::phone::pointer_taken(ui.ctx()) { Sense::hover() } else { Sense::click_and_drag() };
++    let sense = if crate::phone::pointer_taken(ui.ctx()) { Sense::hover() } else { crate::dialogs::grid_sense(app) };
 +    let resp = ui.allocate_rect(rect, sense);
      app.grid.rect = Some(rect);
      let Some(d) = app.session.active() else { return };
@@ -5398,12 +5490,13 @@ index 34b76c98..c1f79287 100644
      let track_x = vertical_scroll_track(available, rect, rtl);
      // The track starts below the column headings and frozen rows; the bar's column beside them
      // takes its colour too instead of showing a light square in dark mode.
-@@ -359,7 +454,13 @@ impl<F: Fn(&mut SheetApp, egui::Vec2) -> Geo> ActiveCellVisibility<'_, F> {
+@@ -359,8 +454,14 @@ impl<F: Fn(&mut SheetApp, egui::Vec2) -> Geo> ActiveCellVisibility<'_, F> {
      }
  }
  
 -fn show_grid_interactions(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Response, geo: &Geo, sh: &Sheet, wb: &Workbook) {
 +fn show_grid_interactions(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Response, geo: &Geo, sh: &Sheet, wb: &Workbook, pinch_busy: bool) {
+     let window = app.session.active_window();
 +    // Phone handles and long presses take their presses first (see `phone::touch_gestures`).
 +    // A second finger ends a Fill drag without filling: the pinch takes the gesture.
 +    if pinch_busy && matches!(app.grid.drag, Drag::Fill { .. }) {
@@ -5413,7 +5506,7 @@ index 34b76c98..c1f79287 100644
      let previous_popups = (app.grid.filter_menu, app.grid.list_picker, app.grid.header_menu, app.grid.fill_menu);
      // A pan the grid never saw end (it was hidden mid-drag) must not swallow the next press.
      if app.grid.touch_pan && !resp.dragged() && !resp.drag_stopped() {
-@@ -370,7 +471,7 @@ fn show_grid_interactions(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Re
+@@ -371,7 +472,7 @@ fn show_grid_interactions(app: &mut SheetApp, ui: &mut egui::Ui, resp: &egui::Re
          if !resp.dragged() {
              app.grid.touch_pan = false;
          }
@@ -5422,7 +5515,7 @@ index 34b76c98..c1f79287 100644
          crate::paper_view::interact(app, ui, resp, geo, sh, wb);
          interact(app, ui, resp, geo, sh, wb);
      }
-@@ -706,6 +807,8 @@ pub(crate) struct OverlayInput<'a> {
+@@ -718,6 +819,8 @@ pub(crate) struct OverlayInput<'a> {
  
  pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
      let OverlayInput { app, ui, painter: p, geo, workbook: wb, sheet_index: si, sheet: sh, selection: sel } = input;
@@ -5431,7 +5524,7 @@ index 34b76c98..c1f79287 100644
      // Validation dropdown arrow for the active cell.
      if app.editor.is_none()
          && let Some(r) = validation_arrow(sh, geo, sel.active)
-@@ -717,6 +820,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
+@@ -729,6 +832,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
      }
      // Input message of the active cell's validation, hidden while its list is open: it would cover the items.
      if app.editor.is_none()
@@ -5439,7 +5532,7 @@ index 34b76c98..c1f79287 100644
          && app.grid.list_picker != Some(sel.active)
          && let Some(dv) = sh.validations.iter().find(|d| d.ranges.iter().any(|r| r.contains(sel.active)))
          && dv.show_input
-@@ -743,7 +847,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
+@@ -755,7 +859,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
      let all_notes = app.session.show_all_notes;
      for (c, cm) in &sh.comments {
          let show = cm.visible || (all_notes && !cm.threaded) || hover == Some(*c);
@@ -5448,9 +5541,9 @@ index 34b76c98..c1f79287 100644
              continue;
          }
          let r = geo.cell_rect(sh, *c);
-@@ -771,6 +875,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
+@@ -783,6 +887,7 @@ pub(crate) fn paint_overlays(input: OverlayInput<'_>) {
      // Hyperlink tooltip.
-     if let Some(h) = hover.and_then(|c| sh.hyperlinks.get(&c))
+     if let Some(h) = hover.and_then(|c| gridcraft_engine::links::cell_link(wb, si, c))
          && app.editor.is_none()
 +        && !popups_down
      {
@@ -5511,7 +5604,7 @@ index 7fca436a..e634e95f 100644
  
  /// The table whose header cell (`row`, `col`) was clicked, not just the first table in the column.
 diff --git a/crates/ui-egui/src/grid/tests.rs b/crates/ui-egui/src/grid/tests.rs
-index 4dffc729..51c54380 100644
+index f2689f71..78b5a6d6 100644
 --- a/crates/ui-egui/src/grid/tests.rs
 +++ b/crates/ui-egui/src/grid/tests.rs
 @@ -60,6 +60,41 @@ fn number_format_colors_resolve_named_and_indexed_rgb() {
@@ -5639,10 +5732,10 @@ index 00000000..567e8f50
 +    }
 +}
 diff --git a/crates/ui-egui/src/i18n/it.rs b/crates/ui-egui/src/i18n/it.rs
-index dcede52c..1d6ce236 100644
+index 41127f0b..0546e3ca 100644
 --- a/crates/ui-egui/src/i18n/it.rs
 +++ b/crates/ui-egui/src/i18n/it.rs
-@@ -804,6 +804,18 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
+@@ -832,6 +832,16 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
          "Series{n}" => "Serie{n}",
          "Keep" => "Mantieni",
          "Remove" => "Rimuovi",
@@ -5653,25 +5746,23 @@ index dcede52c..1d6ce236 100644
 +        "In the bar" => "Nella barra",
 +        "Add a button" => "Aggiungi un pulsante",
 +        "Search" => "Cerca",
-+        "Move Up" => "Sposta su",
-+        "Move Down" => "Sposta giù",
 +        "Restore Defaults" => "Ripristina predefiniti",
 +        "Done" => "Fine",
 +        "Tap the cell to move to" => "Tocca la cella di destinazione",
          "Horizontal (Category) Axis Labels:" => "Etichette asse orizzontale (categoria):",
          "There are no conditional formatting rules on this sheet." => "In questo foglio non sono presenti regole di formattazione condizionale.",
          "applies to" => "si applica a",
-@@ -1018,6 +1030,8 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
+@@ -1047,6 +1057,8 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
          "Show" => "Mostra",
          "Collapse dialog" => "Comprimi finestra di dialogo",
          "Expand dialog" => "Espandi finestra di dialogo",
 +        "More" => "Altro",
 +        "Saved" => "Salvato",
-         _ => return None,
-     })
- }
+         "Distinct Count" => "Conteggio distinto",
+         "A calculated field can't use Distinct Count." => "Un campo calcolato non può usare «Conteggio distinto».",
+         "Numerical Count" => "Conteggio numeri",
 diff --git a/crates/ui-egui/src/icons.rs b/crates/ui-egui/src/icons.rs
-index a8768ff8..75fa8077 100644
+index 38884785..96c00664 100644
 --- a/crates/ui-egui/src/icons.rs
 +++ b/crates/ui-egui/src/icons.rs
 @@ -76,6 +76,8 @@ pub enum Icon {
@@ -5683,7 +5774,7 @@ index a8768ff8..75fa8077 100644
      Home,
      More,
      Chevron,
-@@ -512,6 +514,13 @@ fn paint_with(p: &Painter, rect: Rect, icon: Icon, c: Color32, pal: &Palette) {
+@@ -515,6 +517,13 @@ fn paint_with(p: &Painter, rect: Rect, icon: Icon, c: Color32, pal: &Palette) {
              g.rect(5.0, 2.5, 6.0, 4.0, None, Some(c));
              g.rect(4.5, 9.0, 7.0, 4.5, None, Some(c));
          }
@@ -5698,18 +5789,18 @@ index a8768ff8..75fa8077 100644
              g.line(&[(2.0, 8.0), (8.0, 2.5), (14.0, 8.0)], c, 1.2);
              g.line(&[(4.0, 6.5), (4.0, 13.5), (12.0, 13.5), (12.0, 6.5)], c, 1.2);
 diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
-index f2bcf3cf..2df57507 100644
+index cee822bb..1f4d2363 100644
 --- a/crates/ui-egui/src/lib.rs
 +++ b/crates/ui-egui/src/lib.rs
-@@ -37,6 +37,7 @@ pub mod formula_bar;
- mod formula_locale;
+@@ -43,6 +43,7 @@ pub mod frame;
+ pub mod framework;
  pub mod function_library;
  pub mod grid;
 +pub mod host_settings;
  pub mod i18n;
  pub mod icons;
  pub mod keymap;
-@@ -47,6 +48,17 @@ pub mod objects;
+@@ -53,6 +54,17 @@ pub mod objects;
  pub mod outline;
  pub mod panes;
  pub mod paper_view;
@@ -5726,8 +5817,8 @@ index f2bcf3cf..2df57507 100644
 +}
  pub mod pivot_pane;
  pub mod printing;
- pub mod ribbon;
-@@ -95,6 +107,9 @@ pub struct UiState {
+ pub mod quick_analysis;
+@@ -119,6 +131,9 @@ pub struct UiState {
      /// Expanding it again (the chevron, Ctrl+Shift+U) returns to that height.
      pub formula_bar_lines: usize,
      pub status_bar: bool,
@@ -5737,7 +5828,7 @@ index f2bcf3cf..2df57507 100644
      /// Motion in the UI: the selection outline glides to a new selection (View ▸ Animations).
      pub animations: bool,
      /// Enable AutoComplete for cell values (File ▸ Options ▸ Editing): typed text is completed
-@@ -126,6 +141,11 @@ pub struct UiState {
+@@ -150,6 +165,11 @@ pub struct UiState {
      /// [`INTERFACE_SCALE_MIN`]..=[`INTERFACE_SCALE_MAX`]; a malformed saved value reads as 100.
      #[serde(deserialize_with = "lenient_interface_scale")]
      pub interface_scale: u16,
@@ -5749,7 +5840,7 @@ index f2bcf3cf..2df57507 100644
  }
  
  pub const INTERFACE_SCALE_MIN: u16 = 75;
-@@ -137,6 +157,15 @@ pub fn clamp_interface_scale(percent: f64) -> Option<u16> {
+@@ -161,6 +181,15 @@ pub fn clamp_interface_scale(percent: f64) -> Option<u16> {
      percent.is_finite().then(|| percent.round().clamp(INTERFACE_SCALE_MIN as f64, INTERFACE_SCALE_MAX as f64) as u16)
  }
  
@@ -5765,7 +5856,7 @@ index f2bcf3cf..2df57507 100644
  fn lenient_interface_scale<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u16, D::Error> {
      let v = Json::deserialize(d)?;
      Ok(v.as_f64().and_then(clamp_interface_scale).unwrap_or(100))
-@@ -152,6 +181,7 @@ impl Default for UiState {
+@@ -176,6 +205,7 @@ impl Default for UiState {
              formula_bar_expanded: false,
              formula_bar_lines: formula_bar::MAX_LINES,
              status_bar: true,
@@ -5773,7 +5864,7 @@ index f2bcf3cf..2df57507 100644
              animations: true,
              autocomplete: true,
              highlight_active_row: false,
-@@ -161,6 +191,7 @@ impl Default for UiState {
+@@ -185,6 +215,7 @@ impl Default for UiState {
              keytip_invoke_next: None,
              language: i18n::Language::En,
              interface_scale: 100,
@@ -5781,7 +5872,7 @@ index f2bcf3cf..2df57507 100644
          }
      }
  }
-@@ -304,6 +335,11 @@ pub struct SheetApp {
+@@ -332,6 +363,11 @@ pub struct SheetApp {
      /// Every unsaved workbook has been answered for quitting (or `app.quit` asked): the next
      /// window close goes through.
      pub allow_close: bool,
@@ -5790,14 +5881,14 @@ index f2bcf3cf..2df57507 100644
 +    /// Android: the revision whose save was asked for by the Save changes prompt or File › Close. When that
 +    /// save writes the workbook, the workbook closes and the app goes on to quit (see `save_finished`).
 +    pub(crate) close_after_save: Option<(u64, bool)>,
-     /// A quit question is waiting in the active window: [`doc_windows`] brings its native window
-     /// to the front, also when the app is hidden or the window minimized (a Dock quit).
-     pub bring_forward: bool,
+     /// Linux/BSD: the window has no system frame; the title bar draws minimize, maximize and
+     /// close, and the window resizes from its edges (`ribbon::window_frame`).
+     pub window_controls: bool,
 diff --git a/crates/ui-egui/src/macro_ui.rs b/crates/ui-egui/src/macro_ui.rs
-index 9d1d74f3..c6636f91 100644
+index 7dc4248b..58955d2f 100644
 --- a/crates/ui-egui/src/macro_ui.rs
 +++ b/crates/ui-egui/src/macro_ui.rs
-@@ -408,15 +408,21 @@ pub fn macros_dialog(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog, open: &mut
+@@ -415,15 +415,21 @@ pub fn macros_dialog(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog, open: &mut
      let mut name = d.values.get("name").and_then(Json::as_str).unwrap_or("").to_string();
      let mut kind = if d.values.get("kind").and_then(Json::as_str) == Some("script") { Kind::Script } else { Kind::Macro };
      let t = Tokens::get(ui.ctx());
@@ -5823,7 +5914,7 @@ index 9d1d74f3..c6636f91 100644
                  egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
                      if list.is_empty() {
                          ui.label(egui::RichText::new("This workbook has no scripts or macros.").italics().color(t.text_dim));
-@@ -428,7 +434,7 @@ pub fn macros_dialog(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog, open: &mut
+@@ -435,7 +441,7 @@ pub fn macros_dialog(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog, open: &mut
                              (Kind::Script, _) => format!("{}    (script, {} step{})", e.name, e.steps, if e.steps == 1 { "" } else { "s" }),
                          };
                          let selected = e.kind == kind && e.name.eq_ignore_ascii_case(name.trim());
@@ -5832,7 +5923,7 @@ index 9d1d74f3..c6636f91 100644
                          if r.clicked() {
                              name = e.name.clone();
                              kind = e.kind;
-@@ -494,12 +500,18 @@ pub fn macros_dialog(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog, open: &mut
+@@ -501,12 +507,18 @@ pub fn macros_dialog(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog, open: &mut
                  d.values.insert("shortcut".into(), json!(key));
                  d.values.insert("description".into(), json!(e.description));
              }
@@ -5854,7 +5945,7 @@ index 9d1d74f3..c6636f91 100644
      ui.add_space(6.0);
      ui.label("Description");
      let desc = list.iter().find(|e| e.kind == kind && e.name.eq_ignore_ascii_case(name.trim())).map(|e| e.description.clone()).unwrap_or_default();
-@@ -649,21 +661,34 @@ pub fn record_dialog(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog, open: &mut
+@@ -656,21 +668,34 @@ pub fn record_dialog(app: &mut SheetApp, ui: &mut Ui, d: &mut Dialog, open: &mut
          ui.label(egui::RichText::new(p).color(Tokens::get(ui.ctx()).danger));
      }
      ui.add_space(6.0);
@@ -5903,7 +5994,7 @@ index 9d1d74f3..c6636f91 100644
      d.values.insert("shortcut".into(), json!(key));
      d.values.insert("description".into(), json!(desc));
 diff --git a/crates/ui-egui/src/objects.rs b/crates/ui-egui/src/objects.rs
-index 9a45cca4..a93639b5 100644
+index 3972c5b6..65cde538 100644
 --- a/crates/ui-egui/src/objects.rs
 +++ b/crates/ui-egui/src/objects.rs
 @@ -69,12 +69,17 @@ impl Handle {
@@ -5925,7 +6016,7 @@ index 9a45cca4..a93639b5 100644
              let reach = if sx != 0 && sy != 0 { 10.0f32 } else { 7.0 }.min((small / 3.0).max(4.0));
              (h, (h.pos(r) - p).length(), reach)
          })
-@@ -194,13 +199,24 @@ mod tests {
+@@ -196,13 +201,24 @@ mod tests {
      fn handles_sit_on_the_frame_and_corners_win() {
          let r = Rect::from_min_size(pos2(100.0, 100.0), vec2(200.0, 100.0));
          for h in Handle::ALL {
@@ -5955,7 +6046,7 @@ index 9a45cca4..a93639b5 100644
  
      #[test]
 diff --git a/crates/ui-egui/src/paper_view.rs b/crates/ui-egui/src/paper_view.rs
-index 9db376fb..eb409844 100644
+index eaf551e7..0080678f 100644
 --- a/crates/ui-egui/src/paper_view.rs
 +++ b/crates/ui-egui/src/paper_view.rs
 @@ -85,7 +85,7 @@ pub fn grid_for(app: &mut SheetApp, wb: &Workbook, si: usize, sh: &Sheet, view:
@@ -5969,10 +6060,10 @@ index 9db376fb..eb409844 100644
      let g = if base.covers(need_r, need_c) {
 diff --git a/crates/ui-egui/src/phone.rs b/crates/ui-egui/src/phone.rs
 new file mode 100644
-index 00000000..70a1cc70
+index 00000000..1eaaae9d
 --- /dev/null
 +++ b/crates/ui-egui/src/phone.rs
-@@ -0,0 +1,1953 @@
+@@ -0,0 +1,1957 @@
 +//! The phone layout, the shared shell of the Craft phone apps (WordCraft, GridCraft, DeckCraft): a
 +//! narrow window (a phone) gets a top app bar, a fixed tab bar at the bottom and bottom sheets in
 +//! place of the ribbon, title bar and sheet tabs. The tab bar's first slot is the active sheet:
@@ -6787,7 +6878,11 @@ index 00000000..70a1cc70
 +            app.cancel_edit();
 +        }
 +        if edit_button(ui, t, confirm, Icon::Check, CONFIRM_GREEN, lang.tr("Enter")) {
-+            // The tick keeps the cell (Excel); only Enter moves down.
++            // The tick keeps the cell (Excel); only Enter moves down. Like Enter, it takes the
++            // searched list's highlighted entry.
++            if let Some(ed) = app.editor.as_mut() {
++                ed.list_accept = true;
++            }
 +            app.commit_edit(0, 0, false, false);
 +        }
 +    });
@@ -9723,7 +9818,7 @@ index 00000000..e68a53e0
 +    }
 +}
 diff --git a/crates/ui-egui/src/ribbon.rs b/crates/ui-egui/src/ribbon.rs
-index 47f1eabd..795cec56 100644
+index d42f9129..f40ff609 100644
 --- a/crates/ui-egui/src/ribbon.rs
 +++ b/crates/ui-egui/src/ribbon.rs
 @@ -28,7 +28,7 @@ mod view;
@@ -9735,7 +9830,7 @@ index 47f1eabd..795cec56 100644
  use controls::{act, keytip};
  use data::data;
  use formulas::formulas;
-@@ -276,7 +276,7 @@ fn theme_choices(app: &mut SheetApp, ui: &mut Ui) {
+@@ -277,7 +277,7 @@ fn theme_choices(app: &mut SheetApp, ui: &mut Ui) {
  
  const CONTEXTUAL_TABS: [&str; 3] = ["Table Design", "Chart Design", crate::paper_view::TAB];
  
@@ -9745,7 +9840,7 @@ index 47f1eabd..795cec56 100644
      if let Some(d) = app.session.active()
          && let Some(sh) = d.wb.active()
 diff --git a/crates/ui-egui/src/ribbon/controls.rs b/crates/ui-egui/src/ribbon/controls.rs
-index 5d10e13e..bad5a742 100644
+index 3b8e252f..c0e571d7 100644
 --- a/crates/ui-egui/src/ribbon/controls.rs
 +++ b/crates/ui-egui/src/ribbon/controls.rs
 @@ -16,7 +16,7 @@ pub(super) fn active_style(app: &SheetApp) -> Style {
@@ -9790,7 +9885,7 @@ index 20b8da85..1e8a418a 100644
  
  /// Shared queue of files read asynchronously (browser file picker, drag and drop).
 diff --git a/crates/ui-egui/src/tabs.rs b/crates/ui-egui/src/tabs.rs
-index 462dc2e4..ada3ba2e 100644
+index 2c2572bf..b12d4918 100644
 --- a/crates/ui-egui/src/tabs.rs
 +++ b/crates/ui-egui/src/tabs.rs
 @@ -30,7 +30,7 @@ fn edge_sheet(sheets: &[Arc<Sheet>], last: bool) -> Option<usize> {
@@ -9822,7 +9917,7 @@ index 462dc2e4..ada3ba2e 100644
                                          resp.scroll_to_me(None);
                                      }
 diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
-index 9ebf1994..f57d102d 100644
+index 1910a8aa..8d409b7c 100644
 --- a/crates/ui-egui/src/theme.rs
 +++ b/crates/ui-egui/src/theme.rs
 @@ -77,6 +77,15 @@ pub struct Tokens {
@@ -9875,9 +9970,9 @@ index 9ebf1994..f57d102d 100644
 +        self
      }
  
-     /// One colour of the category palette.
+     /// The ring around a focused control on a popup or menu surface. The sheet's own focus colour
 diff --git a/crates/ui-egui/src/theme/font_setup.rs b/crates/ui-egui/src/theme/font_setup.rs
-index 31e4c63e..2f7adf0c 100644
+index 72f5058e..42576cfa 100644
 --- a/crates/ui-egui/src/theme/font_setup.rs
 +++ b/crates/ui-egui/src/theme/font_setup.rs
 @@ -299,6 +299,20 @@ pub(super) fn candidates(role: &str) -> Vec<(String, u32)> {
@@ -9901,7 +9996,7 @@ index 31e4c63e..2f7adf0c 100644
      match role {
          "ui" => {
              add(format!("{mac_sys}/SFNS.ttf"), 0);
-@@ -566,6 +580,12 @@ fn build_role_chain(
+@@ -571,6 +585,12 @@ fn build_role_chain(
          if cfg!(target_os = "macos") && role == UI_BOLD {
              fd.tweak.hinting = Some(false);
          }
@@ -9915,7 +10010,7 @@ index 31e4c63e..2f7adf0c 100644
          fonts.font_data.insert(key.clone(), Arc::new(fd));
          chain.push(key);
 diff --git a/crates/ui-egui/src/widgets.rs b/crates/ui-egui/src/widgets.rs
-index 28c02840..a4166351 100644
+index cc0d5e60..46a0edfd 100644
 --- a/crates/ui-egui/src/widgets.rs
 +++ b/crates/ui-egui/src/widgets.rs
 @@ -390,7 +390,9 @@ fn palette(ui: &mut Ui, theme_colors: &[u32; 12], none_label: &str, more_colors:
@@ -10152,7 +10247,7 @@ index 28c02840..a4166351 100644
          // The saturation / value area with its hue bar and egui's red-green-blue boxes, then the hex
          // box with the new colour beside it.
          if egui::color_picker::color_picker_hsva_2d(ui, &mut m.hsva, egui::color_picker::Alpha::Opaque) {
-@@ -543,66 +643,119 @@ fn palette(ui: &mut Ui, theme_colors: &[u32; 12], none_label: &str, more_colors:
+@@ -543,41 +643,91 @@ fn palette(ui: &mut Ui, theme_colors: &[u32; 12], none_label: &str, more_colors:
          }
          ui.horizontal(|ui| {
              let label = ui.label("Hex");
@@ -10255,9 +10350,10 @@ index 28c02840..a4166351 100644
  /// Draws the modal warning/error message; OK, Enter or Esc clears it and restores editor focus when an edit exists.
  pub fn message_box(app: &mut SheetApp, ctx: &egui::Context) {
      let Some((title, msg)) = app.message.clone() else { return };
-     let title = app.ui.language.tr(&title).to_owned();
-     let msg = app.ui.language.tr_error(&msg);
--    let mut close = false;
+@@ -605,25 +755,30 @@ pub fn message_box(app: &mut SheetApp, ctx: &egui::Context) {
+         (enter, escape)
+     });
+     let mut close = enter || escape || crate::framework::take_window_cancel(ctx);
 -    egui::Modal::new(egui::Id::unique("message_box")).show(ctx, |ui| {
 -        ui.set_width(380.0);
 -        ui.horizontal(|ui| {
@@ -10269,8 +10365,9 @@ index 28c02840..a4166351 100644
 -                ui.label(egui::RichText::new(title).strong());
 -                ui.add(egui::Label::new(msg).wrap());
 +    // On the phone the message is a bottom sheet with OK pinned at the bottom (see `phone::message_sheet`).
-+    let mut close = crate::phone::active(ctx) && crate::phone::message_sheet(ctx, &title, &msg);
-+    if !crate::phone::active(ctx) {
++    if crate::phone::active(ctx) {
++        close |= crate::phone::message_sheet(ctx, &title, &msg);
++    } else {
 +        egui::Modal::new(egui::Id::unique("message_box")).show(ctx, |ui| {
 +            ui.set_width(380.0);
 +            ui.horizontal(|ui| {
@@ -10285,14 +10382,14 @@ index 28c02840..a4166351 100644
 +            });
 +            ui.add_space(8.0);
 +            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-+                if ui.button("  OK  ").clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Escape)) {
++                if ui.button("  OK  ").clicked() {
 +                    close = true;
 +                }
              });
          });
 -        ui.add_space(8.0);
 -        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
--            if ui.button("  OK  ").clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Escape)) {
+-            if ui.button("  OK  ").clicked() {
 -                close = true;
 -            }
 -        });
@@ -10302,10 +10399,10 @@ index 28c02840..a4166351 100644
          app.message = None;
          // Back to the entry the message was about (a validation alert, a formula error), so it can
 diff --git a/crates/ui-egui/tests/it/macro_editor.rs b/crates/ui-egui/tests/it/macro_editor.rs
-index 6523dd03..e7b0d930 100644
+index 2756dabe..4df07a06 100644
 --- a/crates/ui-egui/tests/it/macro_editor.rs
 +++ b/crates/ui-egui/tests/it/macro_editor.rs
-@@ -582,7 +582,8 @@ fn the_editor_fits_a_narrow_window() {
+@@ -588,7 +588,8 @@ fn the_editor_fits_a_narrow_window() {
          assert!(screen.contains_rect(window), "the editor at {window:?} is outside the {size:?} window");
          // The editor's own controls (Delete is left out: the ribbon has one too).
          for label in ["Add Step", "Duplicate", "Check", "Run", "Step", "Continue", "Run to Here", "Stop", "Details", "Inputs", "Output", "Save"] {
@@ -10316,10 +10413,10 @@ index 6523dd03..e7b0d930 100644
          }
      }
 diff --git a/crates/ui-egui/tests/it/main.rs b/crates/ui-egui/tests/it/main.rs
-index a6d27142..0f275df0 100644
+index b3d966b1..0a3fc4df 100644
 --- a/crates/ui-egui/tests/it/main.rs
 +++ b/crates/ui-egui/tests/it/main.rs
-@@ -85,6 +85,21 @@ mod page_setup_margins;
+@@ -89,6 +89,21 @@ mod page_setup_margins;
  mod page_setup_page_order;
  mod paste_names;
  mod paste_special_dialog;
@@ -10341,15 +10438,15 @@ index a6d27142..0f275df0 100644
  mod pivot_pane;
  mod pivot_show_details;
  mod pivot_show_details_menu;
-@@ -94,6 +109,7 @@ mod protected_cell;
- mod python_cell_edit;
+@@ -99,6 +114,7 @@ mod python_cell_edit;
  mod python_hidden;
  mod python_mode;
+ mod quick_analysis_button;
 +mod quit_prompt;
  mod ref_edit;
  mod ribbon_layout;
  mod right_to_left;
-@@ -120,6 +136,7 @@ mod text_overflow_scroll;
+@@ -125,6 +141,7 @@ mod text_overflow_scroll;
  mod touch_pan;
  mod trace_navigation;
  mod translated_form_fields;
@@ -12914,6 +13011,30 @@ index fdb94b19..1a0802b4 100644
          let mut h = app_at(width, "Home");
          let arrow = h.get_by_label("Scroll ribbon right").rect();
          assert!(arrow.max.x <= width, "{width}: the arrow ends at {}", arrow.max.x);
+diff --git a/crates/ui-egui/tests/it/status_bar_menu.rs b/crates/ui-egui/tests/it/status_bar_menu.rs
+index 08de7e45..4073ed75 100644
+--- a/crates/ui-egui/tests/it/status_bar_menu.rs
++++ b/crates/ui-egui/tests/it/status_bar_menu.rs
+@@ -60,7 +60,9 @@ fn right_clicking_the_status_bar_text_opens_the_menu() {
+ }
+ 
+ /// On a phone-width window the statistics are drawn from the right end; anything that does not
+-/// fit is left out instead of painting over the mode text at the left end (#4187).
++/// fit is left out instead of painting over the mode text at the left end (#4187). Windows narrower
++/// than the phone breakpoint (600 pt) get the phone layout, which has no status bar, so this uses the
++/// narrowest desktop window.
+ #[test]
+ fn statistics_that_do_not_fit_stay_clear_of_the_mode_text() {
+     let mut session = Session::new();
+@@ -69,7 +71,7 @@ fn statistics_that_do_not_fit_stay_clear_of_the_mode_text() {
+         session.execute("cell.set", json!({"cell": cell, "input": input})).unwrap();
+     }
+     session.execute("selection.set", json!({"range": "A1:A3"})).unwrap();
+-    let mut h = crate::common::builder().with_size(vec2(320.0, 640.0)).build_ui_state(
++    let mut h = crate::common::builder().with_size(vec2(600.0, 640.0)).build_ui_state(
+         |ui, app: &mut SheetApp| {
+             app.logic(ui.ctx());
+             app.ui(ui);
 diff --git a/crates/ui-egui/tests/it/text_overflow_scroll.rs b/crates/ui-egui/tests/it/text_overflow_scroll.rs
 index 4790674c..f0a7f7f1 100644
 --- a/crates/ui-egui/tests/it/text_overflow_scroll.rs

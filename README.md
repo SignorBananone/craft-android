@@ -38,9 +38,13 @@ engine; only the Android host and touch interface are added.
 - **DeckCraft Android port** by Murdock011:
   [Murdock011/custom-deckcraft-android](https://github.com/Murdock011/custom-deckcraft-android),
   commit `0c06ba66` (0.2.0): the native host, the Gradle project, the phone layout, the recovery
-  change in `crates/engine/src/recovery.rs` and egui/egui-winit 0.37 (storytold/egui `6d518fc`)
-  vendored with Android keyboard patches. Its base was upstream `main` at `a4674dbd`; four files
-  were merged by hand to apply it to v0.19.1.
+  change in `crates/engine/src/recovery.rs` and egui/egui-winit 0.37 vendored with Android
+  keyboard patches. Its base was upstream `main` at `a4674dbd`; four files were merged by hand to
+  apply it to v0.19.1.
+
+Both Murdock011 ports were written for 0.19.1; they were carried to upstream v0.20.0 here (merged
+with the release, conflicts resolved by hand, the vendored egui moved to storytold/egui `b977090`
+as upstream did).
 
 All ports are MIT or Apache-2.0, like the apps.
 
@@ -68,7 +72,7 @@ All ports are MIT or Apache-2.0, like the apps.
   the "Also accept English words" filter in `crates/layout/src/para/proof.rs` and the proofing
   settings in the page view key (`session/page_view.rs`), so a switch redraws the marks.
 - `gridcraft/android.patch`, `deckcraft/android.patch`: Murdock011's ports as one patch over the
-  upstream v0.19.1 release, plus release signing and the upstream version in the Gradle app.
+  upstream v0.20.0 release, plus release signing and the upstream version in the Gradle app.
   Each app is labelled "<App> Android" on the device (WordCraft Android, GridCraft Android,
   DeckCraft Android).
   GridCraft's patch also has touch fixes made here, with tests in
