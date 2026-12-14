@@ -115,7 +115,8 @@ jobs:
           "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify "$APK_OUT"
 
       - name: Keep the test APK
-        if: steps.pick.outputs.skip == 'false' && inputs.publish == false
+        # A scheduled run has no inputs, and its empty `inputs.publish` equals false here: only a manual run keeps a test APK.
+        if: steps.pick.outputs.skip == 'false' && github.event_name == 'workflow_dispatch' && !inputs.publish
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.app }}-android-test-apk
@@ -123,7 +124,7 @@ jobs:
           retention-days: 7
 
       - name: Publish the release
-        if: steps.pick.outputs.skip == 'false' && inputs.publish != false
+        if: steps.pick.outputs.skip == 'false' && (github.event_name != 'workflow_dispatch' || inputs.publish)
         env:
           TAG: ${{ steps.pick.outputs.tag }}
           TITLE: ${{ matrix.title }}

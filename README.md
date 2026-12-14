@@ -71,6 +71,9 @@ All ports are MIT or Apache-2.0, like the apps.
   page render key and options, Android system fonts), about 330 lines, from the same port, plus
   the "Also accept English words" filter in `crates/layout/src/para/proof.rs` and the proofing
   settings in the page view key (`session/page_view.rs`), so a switch redraws the marks.
+  Carried to upstream v0.21.0 here: the engine's `command_for_key` (in `keymap.rs`) stands in
+  for the old keymap lookup the bridge used, and new documents start from the Normal template
+  (`Session::normal_document`, kept in the app's files folder).
 - `gridcraft/android.patch`, `deckcraft/android.patch`: Murdock011's ports as one patch over the
   upstream v0.20.0 release, plus release signing and the upstream version in the Gradle app.
   Each app is labelled "<App> Android" on the device (WordCraft Android, GridCraft Android,

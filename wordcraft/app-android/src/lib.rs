@@ -95,13 +95,20 @@ fn init(slot: &mut Option<App>, p: &Value) -> Result<Value, String> {
     let fresh = slot.is_none() || p.get("reset").and_then(Value::as_bool) == Some(true);
     if fresh {
         let region = wordcraft_engine::Region::from_tag(p.get("locale").and_then(Value::as_str).unwrap_or("en-US"));
-        let doc = if p.get("sample").and_then(Value::as_bool) == Some(true) {
-            wordcraft_engine::sample::sample_document()
-        } else {
-            wordcraft_engine::blank_document(&region)
-        };
+        let sample = p.get("sample").and_then(Value::as_bool) == Some(true);
+        // A blank document is made below, once the region and the Normal template are in.
+        let doc = if sample { wordcraft_engine::sample::sample_document() } else { wordcraft_engine::doc::Document::new() };
         let mut session = Session::new(doc);
         session.system_region = region;
+        // Set As Default keeps its Normal template beside the app's other files.
+        if let Some(dir) = p.get("filesDir").and_then(Value::as_str) {
+            session.normal_store = Some(wordcraft_engine::normal_template::FileStore::in_dir(std::path::Path::new(dir)));
+        }
+        // The first blank document, like every other: the Normal template's formatting on the region's paper.
+        if !sample {
+            let doc = session.normal_document();
+            session.set_document(doc);
+        }
         // The app's Dark mode setting; View > Switch Modes changes the page after this, for the session.
         session.view.dark_mode = p.get("dark").and_then(Value::as_bool) == Some(true);
         if let Some(dir) = p.get("filesDir").and_then(Value::as_str) {
@@ -225,7 +232,7 @@ fn commands(s: &Session) -> Value {
 
 fn shortcut(app: &mut App, p: &Value) -> Result<Value, String> {
     let key = p.get("key").and_then(Value::as_str).ok_or("`key` required")?;
-    let Some(id) = app.session.keymap.resolve(&app.session.registry, key).map(|c| c.id) else {
+    let Some(id) = wordcraft_engine::keymap::command_for_key(&app.session.registry, app.session.keymap(), key).map(|c| c.id) else {
         return Ok(json!({"unbound": true}));
     };
     let mut reply = run_id(app, id, &json!({}), false);
